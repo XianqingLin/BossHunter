@@ -501,9 +501,9 @@ def _configuration_checks(mode: str, config: dict, options: dict | None = None) 
 			checks.append(
 				_check(
 					"search_keywords",
-					"搜索关键词",
+					"职位关键词",
 					"error",
-					"尚未填写搜索关键词",
+					"尚未填写职位关键词",
 					"打开“配置 → 搜索设置”，至少添加一个岗位关键词。",
 					"config",
 				)
@@ -512,9 +512,9 @@ def _configuration_checks(mode: str, config: dict, options: dict | None = None) 
 			checks.append(
 				_check(
 					"search_keywords",
-					"搜索关键词",
+					"职位关键词",
 					"pass",
-					"搜索关键词已配置",
+					"职位关键词已配置",
 					"、".join(str(keyword) for keyword in keywords[:3]),
 				)
 			)

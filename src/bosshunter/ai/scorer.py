@@ -42,7 +42,6 @@ SCORING_PROMPT = """你是一位严谨的招聘匹配评估员。请依据完整
 {resume}
 
 ## 候选人个人信息
-- 最高学历：{candidate_education}
 - 求职招聘类型：{candidate_recruitment_type}
 - 目标城市：{target_cities}
 - 期望薪资区间：{salary_min}K-{salary_max}K
@@ -231,7 +230,6 @@ def _build_scoring_prompt(job: dict, resume: str, config: dict | None = None) ->
         recruitment_type={"campus": "校招", "experienced": "社招"}.get(
             job.get("recruitment_type", ""), "未识别"
         ),
-        candidate_education=config.get("profile", {}).get("education", "") or "未填写",
         candidate_recruitment_type={
             "campus": "校招",
             "experienced": "社招",

@@ -52,7 +52,7 @@ The response identifies only the missing local profile inputs: a resume,
 keywords, cities, and platform choices. The Agent should ask for those in a
 natural conversation, upload the supplied resume with the existing
 `POST /api/resume/upload` endpoint, then build a preference request. Salary,
-education, exclusion words, and scoring threshold can be collected in the same
+recruitment type, exclusion words, and scoring threshold can be collected in the same
 conversation or refined later.
 
 The resulting local configuration is the source of truth. It lets a user say
@@ -87,8 +87,8 @@ After the user confirms the preview, send the identical request to
 `/api/agent/config/apply` with a top-level `"confirm": true`.
 
 The supported preference fields are `keywords`, `cities`, `salary`,
-`deal_breakers`, `jd_deal_breakers`, `blocked_companies`, `education`,
-`recruitment_type`, `allow_internship`, `score_threshold`, `platform_order`,
+`deal_breakers`, `jd_deal_breakers`, `blocked_companies`,
+`recruitment_type`, `score_threshold`, `platform_order`,
 and `max_pages`. All other configuration, including AI credentials, sending
 limits, delivery settings, and browser safety settings, is rejected.
 

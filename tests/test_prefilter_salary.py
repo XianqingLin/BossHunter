@@ -134,7 +134,7 @@ class SalaryFilterResultTests(unittest.TestCase):
     def test_daily_rate_treated_as_unparsed_not_low_monthly(self):
         from bosshunter.ai.prefilter import salary_filter_result
 
-        # 开启「接受实习」时 filter_unparsed_salary 被联动关闭 → 日薪交 AI 判断。
+        # 关闭 filter_unparsed_salary 时，日薪交给 AI 判断。
         accepted = {"salary_min": 15, "salary_max": 25, "filter_unparsed_salary": False}
         score, reason = salary_filter_result("200-300元/天", accepted)
         self.assertEqual(score, 100, reason)

@@ -164,30 +164,14 @@ describe('DashboardPage workbench task panel', () => {
     vi.unstubAllGlobals()
   })
 
-  it('starts an interactive guide from an empty workbench and reuses preflight', async () => {
-    render(<DashboardPage view="workbench" />)
-
-    const guide = await screen.findByRole('region', { name: '开始使用' })
-    expect(within(guide).getByRole('link', { name: /连接 Chrome/ }).getAttribute('href')).toContain('QUICKSTART.md')
-    expect(within(guide).getByText(/单独采集且关闭自动评分时/)).toBeTruthy()
-    const started = vi.fn()
-    window.addEventListener('bosshunter:start-onboarding', started, { once: true })
-    fireEvent.click(within(guide).getByRole('button', { name: '开始交互引导' }))
-    expect(started).toHaveBeenCalledOnce()
-
-    fireEvent.click(within(guide).getByRole('button', { name: '检查准备情况' }))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/workbench/preflight?mode=full'))
-  })
-
-  it('does not keep the getting started card above the workbench after jobs have been collected', async () => {
-    workbenchPayload = baseWorkbench({ funnel: { collected: 2 } })
+  it('shows the workbench actions immediately when there are no collected jobs', async () => {
     render(<DashboardPage view="workbench" />)
 
     expect(await screen.findByRole('heading', { name: '今日求职行动' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: '开始使用' })).toBeNull()
   })
 
-  it('shows setup check failures next to the getting started steps', async () => {
+  it('shows full preflight failures in the empty workbench', async () => {
     preflightResponse = () => jsonResponse({
       ok: false,
       checks: [{
@@ -197,9 +181,9 @@ describe('DashboardPage workbench task panel', () => {
     })
     render(<DashboardPage view="workbench" />)
 
-    const guide = await screen.findByRole('region', { name: '开始使用' })
-    fireEvent.click(within(guide).getByRole('button', { name: '检查准备情况' }))
-    const results = await within(guide).findByRole('region', { name: '启动检查结果' })
+    fireEvent.click(await screen.findByRole('button', { name: '全流程预检' }))
+    const results = await screen.findByRole('region', { name: '启动检查结果' })
+    expect(fetchMock).toHaveBeenCalledWith('/api/workbench/preflight?mode=full')
     expect(within(results).getByRole('status').textContent).toContain('尚未配置有效简历')
   })
 

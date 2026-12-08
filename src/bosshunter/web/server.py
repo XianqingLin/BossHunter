@@ -34,7 +34,7 @@ from bosshunter.agent_api import (
 from bosshunter import __version__
 from bosshunter.ai.credentials import AIRequestError, get_ai_api_key, list_ai_models
 from bosshunter.ai.scorer import sanitize_score_trace
-from bosshunter.cities import CityRefreshError, get_city_map, load_city_snapshot, refresh_city_cache
+from bosshunter.cities import get_city_map, load_city_snapshot
 from bosshunter.config import (
 	AI_SERVICE_PRESETS,
 	load_config,
@@ -3158,35 +3158,6 @@ def api_city_snapshot():
 			"cities": [],
 			"error": "本地城市列表不可用",
 		}, 500)
-
-
-@app.route("/api/cities/refresh", method="POST")
-def api_city_refresh():
-	platform = request.params.get("platform", "").strip().lower()
-	if platform in {"zhilian", "51job", "liepin"}:
-		label = "智联" if platform == "zhilian" else "51job" if platform == "51job" else "猎聘"
-		return _json_response({
-			"ok": False,
-			"source": "local",
-			"using_local_data": True,
-			"error": f"{label}使用内置城市目录，不执行联网刷新；岗位采集窗口会根据城市名称自动匹配编码。",
-		}, 409)
-	try:
-		snapshot = refresh_city_cache(DATA_DIR / "cities.cache.json")
-		return _json_response({
-			"ok": True,
-			"source": "cache",
-			"count": len(snapshot.get("cities", [])),
-			"updated_at": snapshot.get("fetched_at"),
-			"cities": snapshot.get("cities", []),
-		})
-	except CityRefreshError as exc:
-		return _json_response({
-			"ok": False,
-			"source": "local",
-			"using_local_data": True,
-			"error": str(exc),
-		}, 502)
 
 
 @app.route("/api/jobs/export", method="POST")

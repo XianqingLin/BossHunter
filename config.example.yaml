@@ -4,7 +4,6 @@
 profile:
   resume_path: "./resume.md"
   # 用于校招/社招岗位筛选与 AI 评分；留空保持旧行为。
-  education: ""
   recruitment_type: ""  # campus / experienced / both
   ai_greeting_enabled: true  # 关闭后使用下面的固定招呼语，不调用 AI 生成或优化
   fixed_greeting: ""  # 关闭 AI 时必填，最多 300 字；发送仍需人工确认
@@ -16,7 +15,6 @@ profile:
   salary_max: 25  # K
   salary_ceil_ratio: 1.5  # 岗位薪资下限超过 salary_max × 该倍数时过滤
   filter_unparsed_salary: true  # 过滤面议或无法解析薪资的岗位
-  allow_internship: false  # 开启时自动关闭 filter_unparsed_salary，避免日薪实习被误过滤
   deal_breakers: ["外包", "996"]
   jd_deal_breakers: []  # 示例：需要排除完整 JD 中的词时再填写
   blocked_companies: [] # 示例：不希望采集的公司名称或关键词

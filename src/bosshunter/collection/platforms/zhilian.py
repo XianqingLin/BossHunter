@@ -827,9 +827,8 @@ class ZhilianCollector:
             return f"公司命中屏蔽规则：{matched}"
         if matched := matching_deal_breaker(candidate.jd, profile.get("jd_deal_breakers") or []):
             return f"JD 命中排除词：{matched}"
-        allow_internship = bool(profile.get("allow_internship", False))
-        if not allow_internship and _is_internship(candidate.title):
-            return "当前设置不接受实习岗位"
+        if _is_internship(candidate.title):
+            return "实习/管培岗位"
         return ""
 
     def _salary_block_reason(self, candidate: JobCandidate) -> str | None:
@@ -1137,7 +1136,6 @@ class ZhilianCollector:
         deal_breakers = profile.get("deal_breakers") or []
         jd_deal_breakers = profile.get("jd_deal_breakers") or []
         blocked_companies = profile.get("blocked_companies") or []
-        allow_internship = bool(profile.get("allow_internship", False))
 
         api_failed = False
         try:
@@ -1164,7 +1162,7 @@ class ZhilianCollector:
                         city=city, city_id=city_id, kw=kw, kw_encoded=kw_encoded,
                         start_page=start_page, max_pages=max_pages,
                         deal_breakers=deal_breakers, jd_deal_breakers=jd_deal_breakers,
-                        blocked_companies=blocked_companies, allow_internship=allow_internship,
+                        blocked_companies=blocked_companies,
                     )
                     if api_failed:
                         return None
@@ -1191,7 +1189,6 @@ class ZhilianCollector:
         deal_breakers: list[str],
         jd_deal_breakers: list[str],
         blocked_companies: list[str],
-        allow_internship: bool,
     ) -> bool:
         """单个 (城市, 关键词) 的 API 采集闭环。
 

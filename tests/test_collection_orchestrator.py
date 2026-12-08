@@ -340,7 +340,6 @@ class CollectionOrchestratorTests(TestCase):
         self.assertEqual(result["platforms"]["boss"]["filters"], {
             "job_type": ["全职"],
             "experience": ["1-3年"],
-            "industry": ["100001"],
         })
 
     def test_zhilian_city_code_is_resolved_from_city_name(self):
@@ -500,6 +499,14 @@ class NormalizeCollectionOptionsTests(TestCase):
         })
         self.assertEqual(result["platform_order"], ["boss", "zhilian", "51job"])
 
+    def test_config_explicitly_empty_platform_order_does_not_start_boss(self):
+        with self.assertRaisesRegex(ValueError, "至少选择一个采集平台"):
+            normalize_collection_options({
+                "search": {"keywords": ["后端"], "cities": ["北京"]},
+                "collection": {"default_order": []},
+                "platforms": {"boss": {"enabled": False}},
+            })
+
     def test_explicit_platform_order_filters_to_selected(self):
         result = normalize_collection_options({
             "search": {"keywords": ["后端"], "cities": ["北京"]},
@@ -585,23 +592,10 @@ class SharedProcessorTests(TestCase):
         self.assertEqual(result["platforms"]["boss"]["filtered"], 1)
         self.assertEqual(result["platforms"]["boss"]["new"], 0)
 
-    def test_save_filters_stale_hr_activity(self):
-        events = []
-        c = _candidate("boss", "x", "正常岗位")
-        c = JobCandidate(**{**c.__dict__, "hr_active": "半年前活跃"})
-        registry = CollectorRegistry({"boss": lambda: _FakeCollector("boss", events, [c])})
-        with tempfile.TemporaryDirectory() as tmp:
-            result = CollectionOrchestrator(
-                {"profile": {"hr_active_max_days": 30}},
-                db_path=Path(tmp) / "test.db", registry=registry,
-            ).run(_options())
-        self.assertEqual(result["platforms"]["boss"]["filtered"], 1)
-        self.assertEqual(result["platforms"]["boss"]["new"], 0)
-
-    def test_save_keeps_unknown_or_recent_hr_activity(self):
+    def test_save_ignores_retired_hr_activity_filter(self):
         events = []
         candidates = [
-            JobCandidate(**{**_candidate("boss", "recent").__dict__, "hr_active": "刚刚活跃"}),
+            JobCandidate(**{**_candidate("boss", "stale").__dict__, "hr_active": "半年前活跃"}),
             JobCandidate(**{**_candidate("boss", "unknown").__dict__, "hr_active": ""}),
         ]
         registry = CollectorRegistry({"boss": lambda: _FakeCollector("boss", events, candidates)})

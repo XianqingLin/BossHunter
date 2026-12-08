@@ -84,6 +84,25 @@ class WebConfigApiTests(unittest.TestCase):
 		for platform in ("boss", "zhilian", "51job"):
 			self.assertEqual(cleaned["platforms"][platform]["search"], {})
 
+	def test_retired_matching_settings_are_ignored_on_read_and_removed_on_save(self):
+		config = {
+			"profile": {"education": "硕士", "hr_active_max_days": 30, "recruitment_type": "both"},
+			"search": {"filters": {"salary": ["10-20K"], "industry": ["100001"], "degree": ["本科"]}},
+			"platforms": {"boss": {"search": {"filters": {"industry": ["200002"], "job_type": ["全职"]}}}},
+		}
+		with tempfile.TemporaryDirectory() as tmp:
+			path = Path(tmp) / "config.yaml"
+			path.write_text(yaml.safe_dump(config), encoding="utf-8")
+			loaded = server.load_config(path)
+			server.save_config(config, path)
+			saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+		for result in (loaded, saved):
+			self.assertNotIn("education", result["profile"])
+			self.assertNotIn("hr_active_max_days", result["profile"])
+			self.assertEqual(result["profile"]["recruitment_type"], "both")
+			self.assertEqual(result["search"]["filters"], {"degree": ["本科"]})
+			self.assertEqual(result["platforms"]["boss"]["search"]["filters"], {"job_type": ["全职"]})
+
 	def test_sanitize_config_preserves_omitted_api_key(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			config_path = Path(tmp) / "config.yaml"

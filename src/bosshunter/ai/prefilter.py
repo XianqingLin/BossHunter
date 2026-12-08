@@ -1,14 +1,9 @@
 """Pre-filter module - hard filtering before LLM evaluation."""
 
 import re
-from bosshunter.employment import internship_rejection
+from bosshunter.employment import internship_only, internship_rejection
 
-from bosshunter.job_filters import (
-    hr_active_limit_days,
-    matching_blocked_company,
-    matching_deal_breaker,
-    parse_hr_active_days,
-)
+from bosshunter.job_filters import matching_blocked_company, matching_deal_breaker
 
 
 _INTERNSHIP_KEYWORDS = ("实习", "intern", "internship", "管培")
@@ -17,10 +12,9 @@ _ANONYMOUS_COMPANY_PATTERN = re.compile(
 )
 
 
-def quick_score(job: dict, config: dict) -> tuple[int, str]:
-    """Apply hard filters before LLM scoring."""
-    reason = internship_rejection(job, config)
-    if reason:
+def quick_score(job: dict, config: dict, *, defer_employment: bool = False) -> tuple[int, str]:
+    """Apply hard filters, optionally deferring employment verification until details load."""
+    if not defer_employment and (reason := internship_rejection(job, config)):
         return 0, reason
     profile = config.get("profile", {})
     deal_breakers = profile.get("deal_breakers", [])
@@ -45,14 +39,9 @@ def quick_score(job: dict, config: dict) -> tuple[int, str]:
     if jd_breaker:
         return 0, f"触发JD排除词: {jd_breaker}"
 
-    hr_active_limit = hr_active_limit_days(profile)
-    if hr_active_limit > 0:
-        inactive_days = parse_hr_active_days(str(job.get("hr_active") or ""))
-        if inactive_days is not None and inactive_days > hr_active_limit:
-            return 0, f"HR 活跃度过旧: {job.get('hr_active')}（超过 {hr_active_limit} 天）"
-
-    if not profile.get("allow_internship", False) and _contains_internship_signal(job):
-        return 0, "实习/管培岗位"
+    if not defer_employment and _contains_internship_signal(job):
+        if str(job.get("source_platform") or "boss") != "boss" or not internship_only(config):
+            return 0, "实习/管培岗位"
 
     return salary_filter_result(str(job.get("salary") or ""), profile)
 
@@ -102,8 +91,7 @@ _NON_MONTHLY_UNIT_RE = re.compile(
 
 def _parse_salary_range_k(salary: str) -> tuple[float, float] | None:
     # 日薪/周薪/时薪不是月薪，无法与 salary_min/max（K/月）直接比较：按“无法解析”
-    # 处理，交给 profile.filter_unparsed_salary（开启“接受实习”时会自动关闭）与 AI
-    # 判断，避免「200-300元/天」被误解析成 0.2-0.3K 后当作低薪岗位拦截。
+    # 处理，交给 profile.filter_unparsed_salary 与 AI 判断，避免「200-300元/天」被误解析成 0.2-0.3K 后当作低薪岗位拦截。
     if _NON_MONTHLY_UNIT_RE.search(salary or ""):
         return None
 

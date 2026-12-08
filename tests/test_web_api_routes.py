@@ -1891,13 +1891,9 @@ class WebApiRouteTests(unittest.TestCase):
         self.assertEqual(payload["count"], len(payload["cities"]))
         self.assertIn({"name": "北京", "code": "010"}, payload["cities"])
 
-    def test_web_api_city_refresh_rejects_liepin_bundled_catalog(self):
-        status, _, body = self._request("/api/cities/refresh?platform=liepin", method="POST")
-
-        payload = json.loads(body)
-        self.assertTrue(status.startswith("409"), body)
-        self.assertFalse(payload["ok"])
-        self.assertIn("猎聘", payload["error"])
+    def test_web_api_city_refresh_is_unavailable(self):
+        status, _, body = self._request("/api/cities/refresh", method="POST")
+        self.assertIn(status.split()[0], {"404", "405"}, body)
 
     def test_web_api_deliver_rejects_already_sent_jobs(self):
         with tempfile.TemporaryDirectory() as tmp:

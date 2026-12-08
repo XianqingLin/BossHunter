@@ -444,7 +444,7 @@ class ZhilianEnhancedTests(TestCase):
 
     def test_internship_filter(self):
         from bosshunter.collection.models import JobCandidate
-        collector = ZhilianCollector(config={"profile": {"allow_internship": False}})
+        collector = ZhilianCollector()
         c = JobCandidate(platform="zhilian", source_job_id="1", title="AI实习",
                          company="公司", city="北京", city_code="530")
         self.assertFalse(collector._passes_filters(c))

@@ -1,16 +1,11 @@
-"""Offline-first BOSS city snapshot, lookup and explicit refresh helpers."""
+"""Offline-first BOSS city snapshot and lookup."""
 
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
-from urllib.parse import urlparse
-
-import httpx
+from typing import Any
 
 
 CITY_SOURCE_URL = "https://www.zhipin.com/wapi/zpCommon/data/cityGroup.json"
@@ -21,10 +16,6 @@ _REQUIRED_CITY_CODES = {
 	"广州": "101280100",
 	"深圳": "101280600",
 }
-
-
-class CityRefreshError(RuntimeError):
-	"""Raised when an explicitly requested city refresh is unsafe to apply."""
 
 
 def _city_record(item: Any, first_char: str = "") -> dict[str, Any] | None:
@@ -66,20 +57,6 @@ def _snapshot_records(payload: Any) -> list[dict[str, Any]]:
 	if isinstance(payload.get("cities"), list):
 		return [record for item in payload["cities"] if (record := _city_record(item))]
 	return _flatten_city_groups(payload)
-
-
-def validate_city_payload(payload: Any, *, min_count: int = 300) -> dict[str, Any]:
-	"""Validate and normalize a BOSS cityGroup response.
-
-	The returned value is a package snapshot and is safe to write only when no
-	``ValueError`` is raised.  HTML, partial JSON and duplicate codes are rejected.
-	"""
-	if not isinstance(payload, dict) or payload.get("code") != 0:
-		raise ValueError("城市接口返回不是成功 JSON")
-	records = _flatten_city_groups(payload)
-	if len(records) < min_count:
-		raise ValueError(f"城市接口返回数量不足（至少需要 {min_count} 个）")
-	return _validate_records(records)
 
 
 def _validate_records(records: list[dict[str, Any]], *, min_count: int = 0) -> dict[str, Any]:
@@ -160,7 +137,7 @@ def get_city_map(
 	cache_path: Path | str | None = None,
 ) -> dict[str, str]:
 	mapping = {str(city["name"]): str(city["code"]) for city in load_cities(base_dir, cache_path=cache_path)}
-	# BOSS直聘的全国搜索编码不在官方城市快照里，刷新城市缓存后仍需保留。
+	# BOSS 直聘的全国搜索编码不在城市快照里。
 	mapping.setdefault("全国", "100010000")
 	return mapping
 
@@ -176,60 +153,3 @@ def get_city_code(
 		return None
 	city_map = get_city_map(base_dir, cache_path=cache_path)
 	return city_map.get(needle) or city_map.get(needle.removesuffix("市"))
-
-
-def _response_json(response: Any) -> Any:
-	if getattr(response, "status_code", None) != 200:
-		raise CityRefreshError(f"城市接口返回异常状态 {getattr(response, 'status_code', 'unknown')}")
-	content_type = str(getattr(response, "headers", {}).get("content-type", "")).lower()
-	text = str(getattr(response, "text", "") or "")
-	if "html" in content_type or text.lstrip().lower().startswith(("<!doctype", "<html")):
-		raise CityRefreshError("城市接口返回 HTML，继续使用本地城市列表")
-	try:
-		payload = response.json()
-	except Exception as exc:
-		raise CityRefreshError("城市接口返回不是合法 JSON，继续使用本地城市列表") from exc
-	return payload
-
-
-def _atomic_write(path: Path, payload: dict[str, Any]) -> None:
-	path.parent.mkdir(parents=True, exist_ok=True)
-	temporary_path: str | None = None
-	try:
-		with tempfile.NamedTemporaryFile(
-			"w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-		) as handle:
-			temporary_path = handle.name
-			json.dump(payload, handle, ensure_ascii=False, indent=2)
-			handle.flush()
-			os.fsync(handle.fileno())
-		os.replace(temporary_path, path)
-		temporary_path = None
-	finally:
-		if temporary_path:
-			try:
-				Path(temporary_path).unlink()
-			except OSError:
-				pass
-
-
-def refresh_city_cache(
-	cache_path: Path | str | None = None,
-	*,
-	fetcher: Callable[..., Any] | None = None,
-	timeout: float = 10.0,
-) -> dict[str, Any]:
-	"""Explicitly fetch, validate and atomically replace the local city cache."""
-	path = _cache_path(cache_path=cache_path)
-	fetch = fetcher or httpx.get
-	try:
-		response = fetch(CITY_SOURCE_URL, timeout=timeout, follow_redirects=True)
-		payload = _response_json(response)
-		snapshot = validate_city_payload(payload)
-	except CityRefreshError:
-		raise
-	except (httpx.HTTPError, OSError, ValueError, TypeError) as exc:
-		raise CityRefreshError("城市列表刷新失败，继续使用本地城市列表") from exc
-	_atomic_write(path, snapshot)
-	snapshot["source"] = "cache"
-	return snapshot

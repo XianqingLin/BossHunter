@@ -65,7 +65,7 @@ def test_scoring_prompt_includes_candidate_and_job_recruitment_context():
         {"profile": {"education": "硕士", "recruitment_type": "both"}},
     )
 
-    assert "最高学历：硕士" in prompt
+    assert "最高学历" not in prompt
     assert "求职招聘类型：校招/社招均可" in prompt
     assert "学历要求：本科" in prompt
     assert "招聘类型：社招" in prompt

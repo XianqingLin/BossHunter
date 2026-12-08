@@ -138,7 +138,7 @@ class CityCollectionTests(TestCase):
         self.assertNotEqual(result["platforms"]["boss"]["reason_code"], "no_valid_city")
 
     def test_full_offline_catalog_and_city_suffix_are_used(self):
-        with patch("bosshunter.cities.httpx.get") as network:
+        with patch("httpx.get") as network:
             options = normalize_collection_options({}, {"platform_order": ["boss"], "platforms": {"boss": {"keywords": ["AI"], "cities": ["温州", "温州市", "宁波"]}}})
         boss = options["platforms"]["boss"]
         self.assertEqual(boss["cities"], ["温州", "宁波"])

@@ -25,7 +25,7 @@ from bosshunter.employment import (
 )
 
 CONFIG = {
-    "profile": {"allow_internship": True, "filter_unparsed_salary": False},
+    "profile": {"filter_unparsed_salary": False},
     "platforms": {"boss": {"search": {"filters": {"job_type": ["实习"]}}}},
 }
 
@@ -71,6 +71,16 @@ def test_scope_and_legacy_precedence(filters, expected):
 @pytest.mark.parametrize("platform", ["zhilian", "51job", "liepin"])
 def test_guard_does_not_apply_to_other_platforms(platform):
     assert not internship_rejection({"title": "全职", "source_platform": platform}, CONFIG)
+
+def test_task_internship_filter_also_controls_prescreening():
+    job = {"title": "后端开发实习生", "source_platform": "boss", "salary": "3-5K"}
+    assert quick_score(job, {})[0] == 0
+
+    options = {"platforms": {"boss": {"filters": {"job_type": ["实习"]}}}}
+    assert quick_score(job, {"_collection_options": options})[0] == 100
+
+    options["platforms"]["boss"]["filters"] = {}
+    assert quick_score(job, {**CONFIG, "_collection_options": options})[0] == 0
 
 
 def test_recruitment_type_is_not_employment_type():
@@ -152,7 +162,7 @@ def test_request_filter_not_stale_saved_filter_controls_collection():
     _, items, _, scripts = collect_fixture("全职开发", "开发", filters={})
     assert len(items) == 1
     assert JS_VERIFY_INTERNSHIP_FILTER not in scripts
-    config = {"profile": {"allow_internship": True}}
+    config = {"profile": {"filter_unparsed_salary": False}}
     _, items, _, _ = collect_fixture("全职开发", "开发", config=config)
     assert items == []
 
@@ -242,40 +252,20 @@ def test_legacy_scraper_counts_employment_filter_events():
     assert updates[-1]["filtered"] == 1
 
 
-@pytest.mark.parametrize("acceptance", [False, None, "false"])
-def test_disabled_acceptance_stops_internship_search_before_browser(acceptance):
-    config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = acceptance
-    result, items, _, scripts = collect_fixture("后端开发", "职位类型：实习", config=config)
-    assert result.reason_code == "internship_config_conflict"
-    assert "接受实习" in result.message
-    assert items == []
-    assert scripts == []
-
-
-def test_default_disabled_acceptance_cannot_start_internship_search():
-    result, items, _, scripts = collect_fixture("后端开发", "职位类型：实习", config={})
-    assert result.reason_code == "internship_config_conflict"
-    assert items == scripts == []
-
-
-def test_disabled_acceptance_is_checked_after_detail_without_only_filter():
-    config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = False
-    result, items, events, scripts = collect_fixture("后端开发", "职位类型：实习", config=config, filters={})
+def test_normal_search_excludes_detail_only_internship():
+    config = {"profile": {"filter_unparsed_salary": False}}
+    _, items, events, scripts = collect_fixture("后端开发", "职位类型：实习", config=config, filters={})
     assert JS_EXTRACT_DETAIL in scripts  # generic list title passed, JD is authoritative
     assert items == []
     assert any(e.get("increment_filtered") and e["message"] == "实习/管培岗位" for e in events)
     assert internship_rejection({"title": "后端开发", "jd": "职位类型：实习"}, config)
 
 
-@pytest.mark.parametrize("filters", [{"job_type": ["实习"]}, {}])
-def test_sender_blocks_detail_only_internship_when_acceptance_disabled(filters):
+def test_sender_blocks_detail_only_internship_without_internship_filter():
     from bosshunter.executor.sender import send_greetings
 
     config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = False
-    config["platforms"]["boss"]["search"]["filters"] = filters
+    config["platforms"]["boss"]["search"]["filters"] = {}
     with patch("bosshunter.executor.sender.get_db", return_value=MagicMock()), \
          patch("bosshunter.executor.sender.PlatformAccessGuard"), \
          patch("bosshunter.executor.sender.get_jobs_ready_to_send", return_value=[{
@@ -287,10 +277,10 @@ def test_sender_blocks_detail_only_internship_when_acceptance_disabled(filters):
 
 
 @pytest.mark.parametrize("source", ["saved", "dialog", "legacy"])
-def test_collection_start_rejects_conflicting_effective_filters(source):
+def test_collection_start_accepts_explicit_internship_filter(source):
     from bosshunter.collection.orchestrator import normalize_collection_options
 
-    config = {"profile": {"allow_internship": False, "target_cities": ["深圳"]}}
+    config = {"profile": {"target_cities": ["深圳"]}}
     search = {"keywords": ["Go"], "cities": ["深圳"], "filters": {"job_type": ["实习"]}}
     raw = None
     if source == "saved":
@@ -300,53 +290,15 @@ def test_collection_start_rejects_conflicting_effective_filters(source):
     else:
         config["search"] = search
     original = deepcopy(config)
-    with pytest.raises(ValueError, match="接受实习"):
-        normalize_collection_options(config, raw)
-    assert config == original
-    config["profile"]["allow_internship"] = True
     assert normalize_collection_options(config, raw)["platforms"]["boss"]["filters"] == {"job_type": ["实习"]}
+    assert config == original
 
 
-def test_disabled_acceptance_does_not_block_full_time_or_other_platforms():
-    config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = False
+def test_default_search_keeps_full_time_and_scope_excludes_other_platforms():
+    config = {"profile": {"filter_unparsed_salary": False}}
     assert not internship_rejection({"title": "实习生", "source_platform": "zhilian"}, config)
     result, items, _, _ = collect_fixture("后端开发", "职位类型：全职", config=config, filters={})
     assert len(items) == 1
-
-
-@pytest.mark.parametrize("mode", ["collect", "full"])
-def test_web_start_returns_actionable_conflict_without_scheduling(mode):
-    import test_web_api_routes as web_tests
-    from bosshunter.web import server
-
-    config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = False
-    options = {"platform_order": ["boss"], "platforms": {"boss": {
-        "keywords": ["Go"], "cities": ["深圳"], "filters": {"job_type": ["实习"]},
-    }}}
-    runner = MagicMock()
-    with patch.object(server, "load_config", return_value=config), \
-         patch.object(server, "task_runner", runner):
-        status, _, body = web_tests.WebApiRouteTests()._request(
-            "/api/workbench/task", method="POST", json_body={"mode": mode, "options": options},
-        )
-    assert status.startswith("400"), body
-    assert "接受实习" in json.loads(body)["error"]
-    runner.start.assert_not_called()
-
-
-def test_detail_guard_keeps_acceptance_after_startup_check():
-    # Exercise the detail defense independently: bypass only the startup validator
-    # to emulate an older entry point, not the shared employment guard.
-    config = deepcopy(CONFIG)
-    config["profile"]["allow_internship"] = False
-    with patch("bosshunter.collection.platforms.boss.internship_config_error", return_value=""):
-        _, items, events, scripts = collect_fixture("后端开发", "职位类型：实习", config=config)
-    assert JS_EXTRACT_DETAIL in scripts
-    assert items == []
-    assert any(e.get("increment_filtered") and "接受实习" in e["message"] for e in events)
-    assert quick_score({"title": "后端开发", "jd": "职位类型：实习", "salary": "10-20K"}, config)[0] == 0
 
 
 CARD_TAGS = ["5天/周", "3个月", "本科"]

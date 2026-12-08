@@ -27,13 +27,7 @@ from bosshunter.collection_run_store import (
     save_boss_checkpoint, save_city_state, append_run_job, update_collection_run,
 )
 from bosshunter.db import get_db, insert_job_if_new, job_identity_exists, recompute_outsourcing
-from bosshunter.employment import internship_config_error
-from bosshunter.job_filters import (
-    hr_active_limit_days,
-    matching_blocked_company,
-    matching_deal_breaker,
-    parse_hr_active_days,
-)
+from bosshunter.job_filters import matching_blocked_company, matching_deal_breaker
 from bosshunter.outsourcing import load_rules
 
 
@@ -124,7 +118,7 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
                 if isinstance(value, dict) and value.get("enabled"):
                     enabled_platforms.add(str(platform))
             order = [platform for platform in order if platform in enabled_platforms]
-            if not order:
+            if not order and configured_order != []:
                 order = ["boss"]
     order = [str(value).strip() for value in order if str(value).strip()] if isinstance(order, list) else []
     selected_platforms = supplied.get("platforms") if isinstance(supplied.get("platforms"), dict) else None
@@ -140,14 +134,7 @@ def normalize_collection_options(config: dict[str, Any], raw_options: dict[str, 
         options["resume_run_id"] = supplied["resume_run_id"]
     if "continuous_collection" in supplied:
         options["continuous_collection"] = supplied["continuous_collection"]
-    normalized = validate_collection_options(options)
-    if "boss" in normalized["platform_order"]:
-        effective = {"profile": config.get("profile", {}), "platforms": {
-            "boss": {"search": {"filters": normalized["platforms"]["boss"]["filters"]}},
-        }}
-        if conflict := internship_config_error(effective):
-            raise ValueError(conflict)
-    return normalized
+    return validate_collection_options(options)
 
 
 def validate_collection_options(options: dict[str, Any]) -> dict[str, Any]:
@@ -352,16 +339,6 @@ class _SharedProcessor:
     def save(self, candidate: JobCandidate) -> bool:
         self.last_receipt = {"sequence": self.last_receipt["sequence"] + 1, "inserted": False}
         profile = self.config.get("profile", {}) if isinstance(self.config.get("profile"), dict) else {}
-        hr_active_limit = hr_active_limit_days(profile)
-        if hr_active_limit > 0:
-            inactive_days = parse_hr_active_days(candidate.hr_active)
-            if inactive_days is not None and inactive_days > hr_active_limit:
-                self.event(
-                    message=f"HR 活跃度过旧：{candidate.hr_active or '未知'}（超过 {hr_active_limit} 天）",
-                    increment_filtered=True,
-                    filtered_candidate=candidate,
-                )
-                return True
         if matched := matching_deal_breaker(candidate.jd, profile.get("jd_deal_breakers") or []):
             self.event(message=f"JD 命中排除词：{matched}", increment_filtered=True, filtered_candidate=candidate)
             return True

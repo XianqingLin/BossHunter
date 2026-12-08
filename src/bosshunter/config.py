@@ -73,7 +73,6 @@ DEFAULTS: dict[str, Any] = {
         "resume_path": "./resume.md",
         "resume_output_dir": "./data/resumes",
         "target_cities": ["北京"],
-        "education": "",
         "recruitment_type": "",
         "greeting_preference": "",
         "ai_greeting_enabled": True,
@@ -82,8 +81,6 @@ DEFAULTS: dict[str, Any] = {
         "salary_max": 0,
         "salary_ceil_ratio": 1.5,
         "filter_unparsed_salary": True,
-        "hr_active_max_days": 0,
-        "allow_internship": False,
         "deal_breakers": [],
         "jd_deal_breakers": [],
         "blocked_companies": [],
@@ -117,7 +114,6 @@ DEFAULTS: dict[str, Any] = {
                 "city_codes": {},
                 "max_pages": 3,
                 "sort": "default",
-                "filters": {},
                 "city_yield_policy": {"enabled": True, "warmup_minutes": 10, "window_minutes": 5, "min_new_jobs": 5},
             },
         },
@@ -248,7 +244,7 @@ def save_config(config: dict[str, Any], config_path: Path | None = None) -> None
     validate_config_send_windows(config)
     config_path = Path(config_path or "config.yaml")
     public_config = _deep_copy_dict(config)
-    _normalize_internship_salary_filter(public_config)
+    remove_retired_collection_settings(public_config)
     ai_cfg = public_config.get("ai")
     credentials: dict[str, Any] = {}
     if isinstance(ai_cfg, dict):
@@ -284,7 +280,6 @@ def migrate_legacy_credentials(config_path: Path | None = None) -> bool:
     """Move credentials out of an existing config.yaml on the next startup."""
     config_path = Path(config_path or "config.yaml")
     public_config = _load_yaml_mapping(config_path)
-    _normalize_internship_salary_filter(public_config)
     ai_cfg = public_config.get("ai")
     if not isinstance(ai_cfg, dict):
         return False
@@ -362,42 +357,46 @@ def _write_yaml_atomic(path: Path, data: dict[str, Any]) -> None:
                 pass
 
 
-def _normalize_internship_salary_filter(config: dict[str, Any]) -> None:
-    """Daily internship pay must not be rejected as an unparsed monthly salary."""
-    profile = config.get("profile")
-    if isinstance(profile, dict) and profile.get("allow_internship") is True:
-        profile["filter_unparsed_salary"] = False
-
-
 def _normalize_config_sections(config: dict[str, Any]) -> dict[str, Any]:
-    """Replace malformed sections and discard retired collection-count settings."""
+    """Replace malformed sections and discard retired settings."""
     for section, defaults in DEFAULTS.items():
         if isinstance(defaults, dict) and not isinstance(config.get(section), dict):
             config[section] = _deep_copy_dict(defaults)
 
-    _normalize_internship_salary_filter(config)
     return remove_retired_collection_settings(config)
 
 
 def remove_retired_collection_settings(config: dict[str, Any]) -> dict[str, Any]:
-    """Remove collection-count settings that are no longer supported."""
+    """Remove retired search, collection and matching settings."""
 
     # These settings existed briefly, but a result-count limit is not a page-access
     # safety control. Ignore stale values so old config files cannot re-enable it or
     # make the removed fields reappear in the Web UI/API.
     collection = config.get("collection", {})
-    collection.pop("daily_new_jobs_limit", None)
-    collection.pop("default_target_count", None)
-    if "delivery_cooldown_min_minutes" in collection or "delivery_cooldown_max_minutes" in collection:
-        collection.pop("delivery_cooldown_minutes", None)
+    if isinstance(collection, dict):
+        collection.pop("daily_new_jobs_limit", None)
+        collection.pop("default_target_count", None)
+        if "delivery_cooldown_min_minutes" in collection or "delivery_cooldown_max_minutes" in collection:
+            collection.pop("delivery_cooldown_minutes", None)
+    profile = config.get("profile")
+    if isinstance(profile, dict):
+        profile.pop("education", None)
+        profile.pop("allow_internship", None)
+        profile.pop("hr_active_max_days", None)
     search = config.get("search", {})
-    search.pop("target_count", None)
+    search_sections = [search]
     platforms = config.get("platforms", {})
-    for platform_config in platforms.values():
-        if isinstance(platform_config, dict):
-            platform_search = platform_config.get("search", {})
-            if isinstance(platform_search, dict):
-                platform_search.pop("target_count", None)
+    if isinstance(platforms, dict):
+        for platform_config in platforms.values():
+            if isinstance(platform_config, dict):
+                search_sections.append(platform_config.get("search"))
+    for search_section in search_sections:
+        if isinstance(search_section, dict):
+            search_section.pop("target_count", None)
+            filters = search_section.get("filters")
+            if isinstance(filters, dict):
+                filters.pop("salary", None)
+                filters.pop("industry", None)
     return config
 
 

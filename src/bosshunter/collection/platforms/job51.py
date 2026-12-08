@@ -528,7 +528,6 @@ class Job51Collector:
         deal_breakers: list[str],
         jd_deal_breakers: list[str],
         blocked_companies: list[str],
-        allow_internship: bool,
         salary_min: float,
         salary_max: float,
     ) -> bool:
@@ -551,7 +550,7 @@ class Job51Collector:
         if matching_deal_breaker(candidate.jd, jd_deal_breakers):
             return False
         # collector 增值层：实习过滤
-        if not allow_internship and _is_internship(candidate.title, candidate.experience):
+        if _is_internship(candidate.title, candidate.experience):
             return False
         # collector 增值层：关键词相关性（方案 C）
         if not _is_relevant_to_keyword(candidate.title, candidate.jd, kw):
@@ -561,16 +560,14 @@ class Job51Collector:
             return False
         return True
 
-    def _passes_collector_filters(self, candidate, kw, *, allow_internship, salary_min, salary_max) -> bool:
-        return not self._collector_filter_reason(candidate, kw, allow_internship=allow_internship,
-                                                 salary_min=salary_min, salary_max=salary_max)
+    def _passes_collector_filters(self, candidate, kw, *, salary_min, salary_max) -> bool:
+        return not self._collector_filter_reason(candidate, kw, salary_min=salary_min, salary_max=salary_max)
 
     def _collector_filter_reason(
         self,
         candidate: JobCandidate,
         kw: str,
         *,
-        allow_internship: bool,
         salary_min: float,
         salary_max: float,
     ) -> str:
@@ -579,8 +576,8 @@ class Job51Collector:
         deal_breakers / blocked_company / jd_deal_breakers 在正式入库时交给官方
         ``_SharedProcessor`` 的 hooks 回调处理，这里只做官方没有的增值过滤。
         """
-        if not allow_internship and _is_internship(candidate.title, candidate.experience):
-            return "当前设置不接受实习岗位"
+        if _is_internship(candidate.title, candidate.experience):
+            return "实习/管培岗位"
         if not _is_relevant_to_keyword(candidate.title, candidate.jd, kw):
             return "职位与搜索关键词不相关"
         if not _salary_within_range(candidate.salary, salary_min, salary_max, self.config.get("profile")):
@@ -738,7 +735,6 @@ class Job51Collector:
         deal_breakers = profile.get("deal_breakers") or []
         jd_deal_breakers = profile.get("jd_deal_breakers") or []
         blocked_companies = profile.get("blocked_companies") or []
-        allow_internship = bool(profile.get("allow_internship", False))
         try:
             salary_min = float(profile.get("salary_min") or 0)
             salary_max = float(profile.get("salary_max") or 0)
@@ -773,7 +769,7 @@ class Job51Collector:
                         request, hooks, host_target, rate_limiter,
                         city=city, area=area, kw=kw, max_pages=max_pages,
                         deal_breakers=deal_breakers, jd_deal_breakers=jd_deal_breakers,
-                        blocked_companies=blocked_companies, allow_internship=allow_internship,
+                        blocked_companies=blocked_companies,
                         salary_min=salary_min, salary_max=salary_max,
                     )
         finally:
@@ -797,7 +793,6 @@ class Job51Collector:
         deal_breakers: list[str],
         jd_deal_breakers: list[str],
         blocked_companies: list[str],
-        allow_internship: bool,
         salary_min: float,
         salary_max: float,
     ) -> None:
@@ -865,7 +860,7 @@ class Job51Collector:
                 if self._would_be_collected(
                     cand, kw,
                     deal_breakers=deal_breakers, jd_deal_breakers=jd_deal_breakers,
-                    blocked_companies=blocked_companies, allow_internship=allow_internship,
+                    blocked_companies=blocked_companies,
                     salary_min=salary_min, salary_max=salary_max,
                 ):
                     new_on_page += 1
@@ -925,7 +920,7 @@ class Job51Collector:
                     if self._would_be_collected(
                         cand, kw,
                         deal_breakers=deal_breakers, jd_deal_breakers=jd_deal_breakers,
-                        blocked_companies=blocked_companies, allow_internship=allow_internship,
+                        blocked_companies=blocked_companies,
                         salary_min=salary_min, salary_max=salary_max,
                     ):
                         fp_new += 1
@@ -995,7 +990,7 @@ class Job51Collector:
                 if cand is None:
                     continue
                 # collector 增值层过滤（官方无：实习 / 相关性 / 薪资）
-                filter_reason = self._collector_filter_reason(cand, kw, allow_internship=allow_internship,
+                filter_reason = self._collector_filter_reason(cand, kw,
                                                              salary_min=salary_min, salary_max=salary_max)
                 if filter_reason:
                     hooks.on_event(message=filter_reason, increment_filtered=True, filtered_candidate=cand)

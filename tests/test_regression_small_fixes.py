@@ -85,10 +85,10 @@ class ConfigExampleTests(unittest.TestCase):
         self.assertIsInstance(config["search"]["cities"], list)
         self.assertNotIn("city", config["search"])
 
-    def test_example_defaults_to_not_allowing_internships(self):
+    def test_example_omits_retired_internship_switch(self):
         config = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
 
-        self.assertIs(config["profile"]["allow_internship"], False)
+        self.assertNotIn("allow_internship", config["profile"])
 
     def test_example_includes_salary_filter_controls(self):
         config = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
@@ -118,7 +118,7 @@ class ConfigValidationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Anthropic 或 OpenAI 兼容接口"):
                 load_config(config_path)
 
-    def test_load_config_defaults_to_not_allowing_internships(self):
+    def test_load_config_omits_retired_internship_switch(self):
         from bosshunter.config import load_config
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,7 +127,7 @@ class ConfigValidationTests(unittest.TestCase):
 
             config = load_config(config_path)
 
-        self.assertIs(config["profile"]["allow_internship"], False)
+        self.assertNotIn("allow_internship", config["profile"])
         self.assertEqual(config["profile"]["salary_ceil_ratio"], 1.5)
         self.assertIs(config["profile"]["filter_unparsed_salary"], True)
         self.assertNotIn("prefilter_threshold", config["scoring"])
@@ -341,10 +341,10 @@ class PrefilterHardGateTests(unittest.TestCase):
         self.assertEqual(score, 0)
         self.assertEqual(reason, "实习/管培岗位")
 
-    def test_allow_internship_lets_internship_titles_pass_prefilter(self):
+    def test_explicit_internship_filter_lets_internship_titles_pass_prefilter(self):
         from bosshunter.ai.prefilter import quick_score
 
-        config = {"profile": {"deal_breakers": [], "allow_internship": True, "salary_min": 0}}
+        config = {"search": {"filters": {"job_type": ["实习"]}}}
         job = {"title": "AI Product Intern", "jd": "", "salary": "3-5K"}
 
         score, reason = quick_score(job, config)
@@ -818,14 +818,9 @@ class ConfigPageTests(unittest.TestCase):
         self.assertNotIn("prefilter_threshold", self.source)
         self.assertNotIn("预筛阈值", self.source)
 
-    def test_allow_internship_switch_appears_below_deal_breakers(self):
-        # Act
-        deal_breakers_index = self.source.index("排除关键词")
-        allow_internship_index = self.source.index("接受实习/管培岗位")
-
-        # Assert
-        self.assertGreater(allow_internship_index, deal_breakers_index)
-        self.assertIn("profile.allow_internship", self.source)
+    def test_config_page_omits_retired_internship_switch(self):
+        self.assertNotIn("接受实习/管培岗位", self.source)
+        self.assertNotIn("profile.allow_internship", self.source)
 
     def test_config_page_exposes_jd_deal_breakers(self):
         self.assertIn("JD 排除关键词", self.source)
@@ -911,17 +906,9 @@ class ConfigSchemaTests(unittest.TestCase):
     def test_schema_does_not_include_prefilter_threshold(self):
         self.assertNotIn("prefilter_threshold", self.schema_source)
 
-    def test_schema_adds_allow_internship_after_deal_breakers(self):
+    def test_schema_omits_retired_internship_switch(self):
         profile = next(section for section in self.schema["sections"] if section["key"] == "profile")
-        keys = [field["key"] for field in profile["fields"]]
-
-        self.assertIn("allow_internship", keys)
-        self.assertGreater(keys.index("allow_internship"), keys.index("deal_breakers"))
-
-        allow_field = profile["fields"][keys.index("allow_internship")]
-        self.assertEqual(allow_field["label"], "接受实习/管培岗位")
-        self.assertEqual(allow_field["type"], "switch")
-        self.assertIs(allow_field["default"], False)
+        self.assertNotIn("allow_internship", [field["key"] for field in profile["fields"]])
 
     def test_schema_includes_salary_filter_controls(self):
         profile = next(section for section in self.schema["sections"] if section["key"] == "profile")

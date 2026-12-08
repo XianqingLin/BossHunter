@@ -15,7 +15,7 @@ import httpx
 
 from bosshunter.ai.prefilter import quick_score
 from bosshunter.employment import (
-    BOSS_INTERNSHIP_CARD, has_internship_card_tag, internship_config_error,
+    BOSS_INTERNSHIP_CARD, has_internship_card_tag,
     internship_only, internship_rejection,
 )
 from bosshunter.browser import close_tab, evaluate, navigate, new_tab, scroll, wait_for_load
@@ -54,18 +54,12 @@ BOSS_FILTER_OPTIONS: dict[str, dict[str, str]] = {
         "0-20人": "301", "20-99人": "302", "100-499人": "303",
         "500-999人": "304", "1000-9999人": "305", "10000人以上": "306",
     },
-    "salary": {
-        "3K以下": "402", "3-5K": "403", "5-10K": "404",
-        "10-20K": "405", "20-50K": "406", "50K以上": "407",
-    },
 }
 BOSS_FILTER_PARAMS = {
     "job_type": "jobType",
     "experience": "experience",
     "degree": "degree",
     "scale": "scale",
-    "salary": "salary",
-    "industry": "industry",
 }
 _FILTER_SEPARATOR = re.compile(r"[,，、;；]")
 
@@ -177,16 +171,12 @@ def _filter_values(value: Any) -> list[str]:
 
 
 def normalize_boss_search_filters(filters: Any) -> dict[str, list[str]]:
-    """Keep only documented BOSS filter labels and numeric industry codes."""
+    """Keep only supported BOSS search filter labels."""
     if not isinstance(filters, dict):
         return {}
     normalized: dict[str, list[str]] = {}
     for key in BOSS_FILTER_PARAMS:
-        values = _filter_values(filters.get(key))
-        if key == "industry":
-            values = [value for value in values if re.fullmatch(r"\d{1,12}", value)]
-        else:
-            values = [value for value in values if value in BOSS_FILTER_OPTIONS[key]]
+        values = [value for value in _filter_values(filters.get(key)) if value in BOSS_FILTER_OPTIONS[key]]
         if values:
             normalized[key] = values
     return normalized
@@ -196,8 +186,7 @@ def build_boss_filter_query(filters: Any) -> str:
     """Build an encoded query fragment without allowing arbitrary parameters."""
     query: dict[str, str] = {}
     for key, values in normalize_boss_search_filters(filters).items():
-        encoded_values = values if key == "industry" else [BOSS_FILTER_OPTIONS[key][value] for value in values]
-        query[BOSS_FILTER_PARAMS[key]] = ",".join(encoded_values)
+        query[BOSS_FILTER_PARAMS[key]] = ",".join(BOSS_FILTER_OPTIONS[key][value] for value in values)
     return urlencode(query)
 
 JS_EXTRACT_LIST = """
@@ -397,12 +386,7 @@ class BossCollector:
         return str(request.city_codes.get(city) or get_city_code(city) or "") or None
 
     def collect(self, request: PlatformCollectionRequest, hooks: CollectorHooks) -> PlatformCollectionResult:
-        type_config = {
-            "profile": self.config.get("profile", {}),
-            "platforms": {"boss": {"search": {"filters": request.filters}}},
-        }
-        if conflict := internship_config_error(type_config):
-            return PlatformCollectionResult(self.platform, "failed", "internship_config_conflict", conflict)
+        type_config = {"platforms": {"boss": {"search": {"filters": request.filters}}}}
         city_results: dict[str, dict] = {}
         active_city = ""
         tracker = None
@@ -440,15 +424,8 @@ class BossCollector:
             risk_pause_min,
             _positive_int(collection_cfg.get("risk_pause_max_minutes", 10), 10),
         )
-        # List cards can omit the type; defer only that check until the detail JD.
-        list_config = {**self.config, "platforms": {
-            **self.config.get("platforms", {}), "boss": {
-                **self.config.get("platforms", {}).get("boss", {}), "search": {
-                    **self.config.get("platforms", {}).get("boss", {}).get("search", {}), "filters": {},
-                },
-            },
-        }}
         only_internships = internship_only(type_config)
+        list_config = {"profile": self.config.get("profile", {}), **type_config}
         worker_target: str | None = None
         detail_worker: str | None = None
         page_failures = 0
@@ -865,7 +842,9 @@ class BossCollector:
                                 hooks.on_event(
                                     message="BOSS 薪资字体无法解析，已按配置保留该岗位（薪资留空）"
                                 )
-                            score, filter_reason = quick_score(raw, list_config) if self.config else (100, "")
+                            score, filter_reason = quick_score(
+                                raw, list_config, defer_employment=only_internships,
+                            ) if self.config else (100, "")
                             if score <= 0:
                                 hooks.on_event(message=f"BOSS 列表预筛：{filter_reason}", increment_filtered=True, filtered_candidate=candidate)
                                 continue

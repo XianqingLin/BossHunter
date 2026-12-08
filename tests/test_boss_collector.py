@@ -71,8 +71,8 @@ class BossCollectorUnitTests(TestCase):
         self.assertEqual(query["experience"], ["102,104"])
         self.assertEqual(query["degree"], ["203"])
         self.assertEqual(query["scale"], ["303"])
-        self.assertEqual(query["salary"], ["405"])
-        self.assertEqual(query["industry"], ["100001,100002"])
+        self.assertNotIn("salary", query)
+        self.assertNotIn("industry", query)
 
     def test_job_types_use_boss_search_codes(self):
         for label, code in (("全职", "1901"), ("兼职", "1903"), ("实习", "1902")):
@@ -89,7 +89,6 @@ class BossCollectorUnitTests(TestCase):
 
         self.assertEqual(normalized, {
             "experience": ["1-3年"],
-            "industry": ["200002"],
         })
         self.assertNotIn("sortType", build_boss_filter_query(normalized))
 

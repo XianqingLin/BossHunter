@@ -501,14 +501,13 @@ class LiepinEnhancedTests(TestCase):
             )
         self.assertEqual(len(collected), 0)
 
-    def test_internship_filtered_when_disallowed(self):
+    def test_internship_filtered_by_default(self):
         jobs = [{"source_job_id": "1", "title": "AI实习工程师", "company": "公司", "city": "上海",
                  "url": "https://www.liepin.com/job/1001.shtml"}]
         browser = self._browser_with_list(jobs)
         collected = []
         collector = LiepinCollector(
             browser=browser, sleep=lambda _s: None, uniform=lambda _a, _b: 10.0,
-            config={"profile": {"allow_internship": False}},
         )
         with (
             patch("bosshunter.collection.platforms.liepin.SendWindowChecker.is_active", return_value=True),
@@ -520,7 +519,7 @@ class LiepinEnhancedTests(TestCase):
             )
         self.assertEqual(len(collected), 0)
 
-    def test_internship_allowed_when_explicitly_enabled(self):
+    def test_retired_internship_switch_does_not_allow_internships(self):
         jobs = [{"source_job_id": "1", "title": "AI实习工程师", "company": "公司", "city": "上海",
                  "salary": "15-25K", "url": "https://www.liepin.com/job/1001.shtml"}]
         browser = self._browser_with_list(jobs)
@@ -537,7 +536,7 @@ class LiepinEnhancedTests(TestCase):
                 PlatformCollectionRequest("liepin", ["AI"], ["上海"], {"上海": "020"}, max_pages=1),
                 self._hooks(collected),
             )
-        self.assertEqual(len(collected), 1)
+        self.assertEqual(len(collected), 0)
 
     def test_no_filter_config_passes_all(self):
         jobs = [{"source_job_id": "1", "title": "AI工程师", "company": "公司", "city": "上海",

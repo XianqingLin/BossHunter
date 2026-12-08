@@ -8,10 +8,12 @@ import { TagsInput } from '@/components/ui/tags-input'
 import { CityMultiSelect, type CityOption } from '@/components/config/CityMultiSelect'
 import { ResumeUploadSection } from '@/components/config/ResumeUploadSection'
 import { SendWindowsInput, sendWindowsError } from '@/components/config/SendWindowsInput'
-import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
-import { Save, RotateCcw, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
-import { PLATFORM_LABELS, PLATFORM_SHORT_LABELS } from '@/lib/platforms'
+import { Card } from '@/components/ui/card'
+import { Save, RotateCcw, Loader2 } from 'lucide-react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { CONFIG_SECTIONS, configSectionUrl, getConfigSection, type ConfigSection } from '@/lib/configSections'
+import { PLATFORM_LABELS } from '@/lib/platforms'
 
 const AI_SERVICES = {
   anthropic: {
@@ -45,33 +47,29 @@ const AI_SERVICES = {
 } as const
 
 type AiService = keyof typeof AI_SERVICES
-type PlatformId = 'boss' | 'zhilian' | '51job' | 'liepin'
+const PLATFORM_IDS = ['boss', 'zhilian', '51job', 'liepin'] as const
+type PlatformId = typeof PLATFORM_IDS[number]
 
 const BOSS_FILTER_OPTIONS = {
   job_type: ['全职', '兼职', '实习'],
   experience: ['经验不限', '应届生', '1年以内', '1-3年', '3-5年', '5-10年', '10年以上', '在校生'],
   degree: ['学历不限', '大专', '本科', '硕士', '博士', '高中', '中专/中技', '初中及以下'],
   scale: ['0-20人', '20-99人', '100-499人', '500-999人', '1000-9999人', '10000人以上'],
-  salary: ['3K以下', '3-5K', '5-10K', '10-20K', '20-50K', '50K以上'],
 } as const
 
 export default function ConfigPage() {
   const { config, schema, loading, saving, dirty, error, message, updateConfig, saveConfig, resetConfig } = useConfig()
   const windowError = config ? sendWindowsError(config.throttle?.send_windows ?? ['09:00-16:00']) : null
-  const requestedSection = new URLSearchParams(window.location.search).get('section')
-  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(() => ({
-    profile: true,
-    search: true,
-    ...(requestedSection ? { [requestedSection]: true } : {}),
-  }))
+  const { search } = useLocation()
+  const activeSection = getConfigSection(search)
+  const scrollContainer = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (scrollContainer.current) scrollContainer.current.scrollTop = 0
+  }, [activeSection])
   const [aiTest, setAiTest] = useState<{ testing: boolean; ok?: boolean; message?: string }>({ testing: false })
   const [modelList, setModelList] = useState<{ loading: boolean; models: string[]; message?: string; error?: boolean }>({ loading: false, models: [] })
   const modelRequest = useRef<AbortController | null>(null)
   const [cityOptions, setCityOptions] = useState<CityOption[]>([])
-  const [zhilianCityOptions, setZhilianCityOptions] = useState<CityOption[]>([])
-  const [job51CityOptions, setJob51CityOptions] = useState<CityOption[]>([])
-  const [liepinCityOptions, setLiepinCityOptions] = useState<CityOption[]>([])
-  const [cityRefreshing, setCityRefreshing] = useState(false)
   const [cityMessage, setCityMessage] = useState('')
 
   useEffect(() => {
@@ -114,29 +112,7 @@ export default function ConfigPage() {
         if (!data.ok) setCityMessage(data.error || '本地城市列表读取失败')
       })
       .catch(() => setCityMessage('本地城市列表读取失败'))
-    fetch('/api/cities?platform=zhilian', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data.cities)) setZhilianCityOptions(data.cities)
-      })
-      .catch(() => {})
-    fetch('/api/cities?platform=51job', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data.cities)) setJob51CityOptions(data.cities)
-      })
-      .catch(() => {})
-    fetch('/api/cities?platform=liepin', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data.cities)) setLiepinCityOptions(data.cities)
-      })
-      .catch(() => {})
   }, [])
-
-  const toggleSection = (key: string) => {
-    setExpandedSections(prev => ({ ...prev, [key]: !prev[key] }))
-  }
 
   const handleAiTest = async () => {
     if (dirty) {
@@ -179,26 +155,10 @@ export default function ConfigPage() {
     setAiTest({ testing: false })
   }
 
-  const handleCityRefresh = async () => {
-    setCityRefreshing(true)
-    setCityMessage('')
-    try {
-      const res = await fetch('/api/cities/refresh', { method: 'POST' })
-      const data = await res.json()
-      if (Array.isArray(data.cities)) setCityOptions(data.cities)
-      if (!res.ok || !data.ok) throw new Error(data.error || '刷新失败，继续使用本地城市列表')
-      setCityMessage(`已刷新 ${data.count} 个城市。`)
-    } catch (error) {
-      setCityMessage(error instanceof Error ? error.message : '刷新失败，继续使用本地城市列表')
-    } finally {
-      setCityRefreshing(false)
-    }
-  }
-
-  const platformSearch = (platform: PlatformId) => {
-    const legacy = platform === 'boss' && config?.search && typeof config.search === 'object' ? config.search : {}
-    const specific = config?.platforms?.[platform]?.search && typeof config.platforms[platform].search === 'object'
-      ? config.platforms[platform].search
+  const getBossSearch = () => {
+    const legacy = config?.search && typeof config.search === 'object' ? config.search : {}
+    const specific = config?.platforms?.boss?.search && typeof config.platforms.boss.search === 'object'
+      ? config.platforms.boss.search
       : {}
     return {
       ...legacy,
@@ -206,54 +166,29 @@ export default function ConfigPage() {
       filters: { ...(legacy.filters || {}), ...(specific.filters || {}) },
       keywords: specific.keywords?.length ? specific.keywords : legacy.keywords,
       cities: specific.cities?.length ? specific.cities : legacy.cities,
-      city_codes: Object.keys(specific.city_codes || {}).length ? specific.city_codes : legacy.city_codes,
-      max_pages: specific.max_pages || legacy.max_pages || (platform === 'boss' ? 3 : 1),
+      max_pages: specific.max_pages || legacy.max_pages || 3,
       sort: specific.sort || legacy.sort || 'default',
     }
   }
 
-  const updatePlatformSearch = (platform: PlatformId, key: string, value: any) => {
-    updateConfig(`platforms.${platform}.search.${key}`, value)
-    if (platform === 'boss') updateConfig(`search.${key}`, value)
+  const updateBossSearch = (key: string, value: unknown) => {
+    updateConfig(`platforms.boss.search.${key}`, value)
+    updateConfig(`search.${key}`, value)
   }
 
-  const updateBossFilter = (search: any, key: keyof typeof BOSS_FILTER_OPTIONS | 'industry', value: string, multiple = true) => {
+  const updateBossFilter = (search: any, key: keyof typeof BOSS_FILTER_OPTIONS, value: string, multiple = true) => {
     const current = Array.isArray(search.filters?.[key]) ? search.filters[key] : []
     const next = multiple
       ? (current.includes(value) ? current.filter((item: string) => item !== value) : [...current, value])
       : (value ? [value] : [])
-    updatePlatformSearch('boss', `filters.${key}`, next)
+    updateBossSearch(`filters.${key}`, next)
   }
 
-  const updatePlatformCities = (platform: PlatformId, cities: string[]) => {
-    const platformCityOptions = platform === 'zhilian' ? zhilianCityOptions : platform === 'liepin' ? liepinCityOptions : job51CityOptions
-    const cityCodes = platform !== 'boss'
-      ? Object.fromEntries(cities.map(city => {
-        const found = platformCityOptions.find(option => option.name.replace(/市$/, '') === city.replace(/市$/, ''))
-        return [city, found?.code || '']
-      }).filter(([, code]) => code))
-      : Object.fromEntries(cityOptions.filter(city => cities.includes(city.name)).map(city => [city.name, city.code]))
-    updatePlatformSearch(platform, 'cities', cities)
-    updatePlatformSearch(platform, 'city_codes', cityCodes)
-    if (platform === 'boss') updateConfig('profile.target_cities', cities)
-  }
-
-  const setPlatformEnabled = (platform: PlatformId, enabled: boolean) => {
-    updateConfig(`platforms.${platform}.enabled`, enabled)
-    const currentOrder: PlatformId[] = Array.isArray(config?.collection?.default_order)
-      ? config.collection.default_order.filter((item: unknown): item is PlatformId => item === 'boss' || item === 'zhilian' || item === '51job' || item === 'liepin')
-      : ['boss'] as PlatformId[]
-    const nextOrder = enabled
-      ? [...currentOrder, ...(!currentOrder.includes(platform) ? [platform] : [])]
-      : currentOrder.filter(item => item !== platform)
-    updateConfig('collection.default_order', nextOrder.length ? nextOrder : ['boss'])
-  }
-
-  const setCollectionOrder = (value: string) => {
-    const enabled = (['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).filter(platform => config?.platforms?.[platform]?.enabled !== false)
-    const requested = value.split(',').filter((item): item is PlatformId => item === 'boss' || item === 'zhilian' || item === '51job' || item === 'liepin')
-    const next = [...requested, ...enabled.filter(platform => !requested.includes(platform))]
-    updateConfig('collection.default_order', next.length ? next : ['boss'])
+  const updateBossCities = (cities: string[]) => {
+    const cityCodes = Object.fromEntries(cityOptions.filter(city => cities.includes(city.name)).map(city => [city.name, city.code]))
+    updateBossSearch('cities', cities)
+    updateBossSearch('city_codes', cityCodes)
+    updateConfig('profile.target_cities', cities)
   }
 
   if (loading) {
@@ -275,303 +210,276 @@ export default function ConfigPage() {
     )
   }
 
-  const bossSearchEstimate = platformSearch('boss')
-  const bossEstimateKeywords = Array.isArray(bossSearchEstimate.keywords) ? bossSearchEstimate.keywords : []
-  const bossEstimateCities = Array.isArray(bossSearchEstimate.cities) && bossSearchEstimate.cities.length
-    ? bossSearchEstimate.cities
+  const bossSearch = getBossSearch()
+  const cityYieldPolicy = { enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...bossSearch.city_yield_policy }
+  const bossEstimateKeywords = Array.isArray(bossSearch.keywords) ? bossSearch.keywords : []
+  const bossEstimateCities = Array.isArray(bossSearch.cities) && bossSearch.cities.length
+    ? bossSearch.cities
     : (config.profile?.target_cities || [])
-  const bossEstimateMaxPages = Math.max(Number(bossSearchEstimate.max_pages) || 1, 1)
+  const bossEstimateMaxPages = Math.max(Number(bossSearch.max_pages) || 1, 1)
   const bossTheoreticalPages = bossEstimateKeywords.length * bossEstimateCities.length * bossEstimateMaxPages
   const bossDailySearchLimit = Math.max(Number(config.collection?.daily_search_page_limit) || 60, 1)
   const bossTheoreticalExceedsLimit = bossTheoreticalPages > bossDailySearchLimit
-  const guidePlatform = (['boss', 'zhilian', '51job', 'liepin'] as PlatformId[])
-    .find(platform => config.platforms?.[platform]?.enabled ?? platform === 'boss')
+  const enabledPlatforms = PLATFORM_IDS.filter(platform => config.platforms?.[platform]?.enabled ?? platform === 'boss')
+  const savedOrder: unknown[] = Array.isArray(config.collection?.default_order) ? config.collection.default_order : []
+  const platformOrder = [...new Set([...savedOrder, ...enabledPlatforms])]
+    .filter((item): item is PlatformId => enabledPlatforms.some(platform => platform === item))
+
+  const setPlatformEnabled = (platform: PlatformId, enabled: boolean) => {
+    updateConfig(`platforms.${platform}.enabled`, enabled)
+    updateConfig('collection.default_order', enabled
+      ? [...platformOrder, platform]
+      : platformOrder.filter(item => item !== platform))
+  }
+
+  const renderBossSearchFields = () => {
+    const search = bossSearch
+    const bossFilters = search.filters && typeof search.filters === 'object' ? search.filters : {}
+
+    return (
+      <div className="space-y-3">
+        <Field label="职位关键词" hint='输入岗位后请按回车键确认，多岗位用","隔开，否则配置无法保存。'>
+          <TagsInput value={bossEstimateKeywords} onChange={value => updateBossSearch('keywords', value)} placeholder="如：人力、产品运营" />
+        </Field>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="职位类型">
+            <Select value={Array.isArray(bossFilters.job_type) ? bossFilters.job_type[0] || '' : ''} onChange={event => updateBossFilter(search, 'job_type', event.target.value, false)}>
+              <option value="">不限</option>
+              {BOSS_FILTER_OPTIONS.job_type.map(option => <option key={option} value={option}>{option}</option>)}
+            </Select>
+          </Field>
+          <Field label="求职招聘类型">
+            <Select aria-label="求职招聘类型" value={config.profile?.recruitment_type || ''} onChange={e => updateConfig('profile.recruitment_type', e.target.value)}>
+              <option value="">未设置</option>
+              <option value="campus">校招</option>
+              <option value="experienced">社招</option>
+              <option value="both">校招、社招均可</option>
+            </Select>
+          </Field>
+        </div>
+        {(['experience', 'degree', 'scale'] as const).map(key => {
+          const labels = { experience: '工作经验', degree: '学历要求', scale: '公司规模' }
+          const selected: string[] = Array.isArray(bossFilters[key]) ? bossFilters[key] : []
+          return <Field key={key} label={labels[key]}>
+            <div className="flex flex-wrap gap-1.5">
+              {BOSS_FILTER_OPTIONS[key].map(option => <button
+                key={option}
+                type="button"
+                onClick={() => updateBossFilter(search, key, option)}
+                className={`rounded-full border px-2.5 py-1 text-xs font-bold ${selected.includes(option) ? 'border-primary bg-secondary text-primary' : 'border-card-border bg-card text-muted hover:border-primary/40'}`}
+              >{option}</button>)}
+            </div>
+          </Field>
+        })}
+        <Field label="搜索城市">
+          <CityMultiSelect
+            options={cityOptions}
+            value={bossEstimateCities}
+            onChange={updateBossCities}
+            message={cityMessage}
+          />
+        </Field>
+        <div className="grid gap-3 md:grid-cols-2">
+          <Field label="最大页数">
+            <Input type="number" value={search.max_pages} onChange={event => updateBossSearch('max_pages', Number(event.target.value))} min={1} max={10} />
+            {bossTheoreticalPages > 0 && (
+              <p className={`mt-1 rounded-lg px-3 py-2 text-xs ${bossTheoreticalExceedsLimit ? 'bg-warning-soft font-bold text-warning' : 'bg-success-soft text-success'}`}>
+                理论最多 {bossTheoreticalPages} 页（{bossEstimateKeywords.length} 个关键词 × {bossEstimateCities.length} 个城市 × {bossEstimateMaxPages} 页）。
+                {bossTheoreticalExceedsLimit
+                  ? ` 已超过每日 ${bossDailySearchLimit} 页上限，到达上限后会提示并停止 BOSS 当前轮。`
+                  : ` 未超过每日 ${bossDailySearchLimit} 页上限。`}
+              </p>
+            )}
+          </Field>
+          <Field label="排序">
+            <Select value={search.sort} onChange={event => updateBossSearch('sort', event.target.value)}>
+              <option value="default">默认</option>
+              <option value="newest">最新</option>
+            </Select>
+          </Field>
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <div className="h-full overflow-y-auto space-y-4 pr-4">
-        {/* Actions bar */}
-        <div className="flex items-center justify-between sticky top-0 bg-background z-10 py-2">
-          <div className="flex items-center gap-2">
-            {dirty && <span className="text-xs text-warning">有未保存的更改</span>}
-            {message && (
-              <span className={`text-xs ${message.type === 'success' ? 'text-success' : 'text-danger'}`}>
-                {message.text}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={resetConfig}><RotateCcw className="w-3 h-3 mr-1" />重置</Button>
-            <Button data-tour="config-save" size="sm" onClick={saveConfig} disabled={saving || !dirty || !!windowError}><Save className="w-3 h-3 mr-1" />{saving ? '保存中...' : '保存'}</Button>
-          </div>
+    <Card className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-card-border px-4 py-3">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-sm font-black text-foreground">{CONFIG_SECTIONS[activeSection]}</h2>
+          {dirty && <p className="text-xs text-warning">有未保存的更改</p>}
+          {message && (
+            <p className={`break-words text-xs ${message.type === 'success' ? 'text-success' : 'text-danger'}`}>
+              {message.text}
+            </p>
+          )}
         </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={resetConfig}><RotateCcw className="w-3 h-3 mr-1" />重置</Button>
+          <Button size="sm" onClick={saveConfig} disabled={saving || !dirty || !!windowError}><Save className="w-3 h-3 mr-1" />{saving ? '保存中...' : '保存'}</Button>
+        </div>
+      </div>
+      <div ref={scrollContainer} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        {windowError && (
+          <p className="text-xs text-danger">
+            发送时间窗口有误。请在<Link to={configSectionUrl('collection')} className="font-bold underline">反监测设置</Link>中修正后保存。
+            {windowError}
+          </p>
+        )}
 
-        {windowError && <p className="text-xs text-danger">发送时间窗口有误，请展开「反监测设置」修正后保存：{windowError}</p>}
-
-        {/* Profile Section */}
-        <SectionCard title="个人信息" sectionKey="profile" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'profile' && (
           <div className="space-y-4">
-            <div data-tour="resume-upload">
-              <ResumeUploadSection
-                currentResumePath={config.profile?.resume_path || ''}
-                updateConfig={updateConfig}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="最高学历">
-                <Select value={config.profile?.education || ''} onChange={e => updateConfig('profile.education', e.target.value)}>
-                  <option value="">未设置</option>
-                  <option value="博士">博士</option>
-                  <option value="硕士">硕士</option>
-                  <option value="本科">本科</option>
-                  <option value="大专">大专</option>
-                  <option value="其他">其他</option>
-                </Select>
-              </Field>
-              <Field label="求职招聘类型">
-                <Select value={config.profile?.recruitment_type || ''} onChange={e => updateConfig('profile.recruitment_type', e.target.value)}>
-                  <option value="">未设置</option>
-                  <option value="campus">校招</option>
-                  <option value="experienced">社招</option>
-                  <option value="both">校招、社招均可</option>
-                </Select>
-              </Field>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <label className="text-xs text-foreground">AI 生成招呼语</label>
-                <p className="mt-1 text-xs text-muted">关闭后使用你填写的固定文案，发送仍需确认。</p>
+            <ResumeUploadSection
+              currentResumePath={config.profile?.resume_path || ''}
+              updateConfig={updateConfig}
+            />
+          </div>
+        )}
+
+        {activeSection === 'search' && (
+          <div className="space-y-6">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-bold text-foreground">采集平台</legend>
+              <p className="text-xs text-muted">按勾选顺序采集，取消勾选后自动重新编号。</p>
+              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {PLATFORM_IDS.map(platform => {
+                  const rank = platformOrder.indexOf(platform) + 1
+                  return (
+                    <label key={platform} className="flex cursor-pointer items-center gap-2 rounded-xl border border-card-border bg-card px-3 py-2.5 text-xs font-semibold text-foreground hover:border-primary/40">
+                      <input
+                        type="checkbox"
+                        checked={rank > 0}
+                        onChange={event => setPlatformEnabled(platform, event.target.checked)}
+                        aria-describedby={rank > 0 ? `platform-rank-${platform}` : undefined}
+                        className="peer sr-only"
+                      />
+                      <span aria-hidden="true" className="grid h-5 w-5 shrink-0 place-items-center rounded border border-card-border bg-surface text-xs tabular-nums peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-primary/50">
+                        {rank > 0 ? rank : ''}
+                      </span>
+                      {PLATFORM_LABELS[platform]}
+                      {rank > 0 && <span id={`platform-rank-${platform}`} hidden>第 {rank} 个采集</span>}
+                    </label>
+                  )
+                })}
               </div>
-              <Switch
-                aria-label="AI 生成招呼语"
+              <SwitchField label="采集后自动评分" checked={config.collection?.auto_score_default ?? false} onChange={value => updateConfig('collection.auto_score_default', value)} />
+            </fieldset>
+
+            <section aria-labelledby="boss-search-heading" className="space-y-4 rounded-2xl border border-card-border bg-surface p-4">
+              <h3 id="boss-search-heading" className="text-sm font-bold text-foreground">岗位筛选</h3>
+              {renderBossSearchFields()}
+            </section>
+
+            <section aria-labelledby="salary-settings-heading" className="space-y-4 rounded-2xl border border-card-border bg-surface p-4">
+              <h3 id="salary-settings-heading" className="text-sm font-bold text-foreground">期望薪资范围（K）</h3>
+              <div className="max-w-md space-y-2">
+                <div className="grid grid-cols-2 gap-3">
+                  {(['min', 'max'] as const).map(bound => (
+                    <label key={bound} className="block min-w-0 space-y-1">
+                      <span className="text-xs text-muted">{bound === 'min' ? '最低月薪' : '最高月薪'}</span>
+                      <div className="relative">
+                        <Input
+                          type="number"
+                          min={0}
+                          max={200}
+                          value={config.profile?.[`salary_${bound}`] ?? 0}
+                          onChange={event => updateConfig(`profile.salary_${bound}`, Number(event.target.value))}
+                          className="h-10 rounded-lg pr-9 font-semibold tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs text-muted">K</span>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted">填 0 表示该边界不限。</p>
+              </div>
+              <SwitchField
+                label="过滤面议/无法解析薪资"
+                description="关闭后这类岗位会保留给 AI 综合判断。"
+                checked={config.profile?.filter_unparsed_salary ?? true}
+                onChange={value => updateConfig('profile.filter_unparsed_salary', value)}
+              />
+            </section>
+
+            <section aria-labelledby="exclusion-settings-heading" className="space-y-4 rounded-2xl border border-card-border bg-surface p-4">
+              <h3 id="exclusion-settings-heading" className="text-sm font-bold text-foreground">排除规则</h3>
+              <Field label="排除关键词">
+                <TagsInput value={config.profile?.deal_breakers || []} onChange={v => updateConfig('profile.deal_breakers', v)} placeholder="如：外包、996" />
+              </Field>
+              <Field label="JD 排除关键词">
+                <TagsInput value={config.profile?.jd_deal_breakers || []} onChange={v => updateConfig('profile.jd_deal_breakers', v)} placeholder="如：需频繁出差、纯销售" />
+                <p className="mt-1 text-xs text-muted">完整 JD 含这些词时会在 AI 评分前跳过。</p>
+              </Field>
+              <Field label="屏蔽公司">
+                <TagsInput value={config.profile?.blocked_companies || []} onChange={v => updateConfig('profile.blocked_companies', v)} placeholder="输入公司名称或关键词" />
+                <p className="mt-1 text-xs text-muted">公司名包含这些词时不采集，也不会进入 AI 评分。</p>
+              </Field>
+            </section>
+
+            <section aria-labelledby="greeting-settings-heading" className="space-y-4 rounded-2xl border border-card-border bg-surface p-4">
+              <h3 id="greeting-settings-heading" className="text-sm font-bold text-foreground">招呼语</h3>
+              <SwitchField
+                label="AI 生成招呼语"
+                description="关闭后使用你填写的固定文案，发送仍需确认。"
                 checked={config.profile?.ai_greeting_enabled ?? true}
                 onChange={value => updateConfig('profile.ai_greeting_enabled', value)}
               />
-            </div>
-            {(config.profile?.ai_greeting_enabled ?? true) === false && (
-              <Field label="固定招呼语">
+              {(config.profile?.ai_greeting_enabled ?? true) === false && (
+                <Field label="固定招呼语">
+                  <textarea
+                    aria-label="固定招呼语"
+                    value={config.profile?.fixed_greeting || ''}
+                    onChange={e => updateConfig('profile.fixed_greeting', e.target.value)}
+                    placeholder="填写你希望使用的招呼语"
+                    rows={3}
+                    maxLength={300}
+                    className="w-full resize-y rounded-md border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                  />
+                  <p className="mt-1 text-xs text-muted">保存后，新生成时原样使用，不调用 AI。已有文案保留，可逐条编辑。</p>
+                </Field>
+              )}
+              {(config.profile?.ai_greeting_enabled ?? true) && <Field label="招呼语偏好">
                 <textarea
-                  aria-label="固定招呼语"
-                  value={config.profile?.fixed_greeting || ''}
-                  onChange={e => updateConfig('profile.fixed_greeting', e.target.value)}
-                  placeholder="填写你希望使用的招呼语"
+                  value={config.profile?.greeting_preference || ''}
+                  onChange={e => updateConfig('profile.greeting_preference', e.target.value)}
+                  placeholder="例如：语气简洁；不要主动询问薪资；不要提能否出差"
                   rows={3}
-                  maxLength={300}
-                  className="w-full resize-y rounded-md border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                  maxLength={500}
+                  className="w-full resize-y rounded-md border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary"
                 />
-                <p className="mt-1 text-xs text-muted">保存后，新生成时原样使用，不调用 AI。已有文案保留，可逐条编辑。</p>
-              </Field>
-            )}
-            {(config.profile?.ai_greeting_enabled ?? true) && <Field label="招呼语偏好">
-              <textarea
-                value={config.profile?.greeting_preference || ''}
-                onChange={e => updateConfig('profile.greeting_preference', e.target.value)}
-                placeholder="例如：语气简洁；不要主动询问薪资；不要提能否出差"
-                rows={3}
-                maxLength={500}
-                className="w-full resize-y rounded-md border border-card-border bg-surface px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-primary"
-              />
-              <p className="mt-1 text-xs text-muted">仅补充语气和内容偏好，不能覆盖真实简历与安全规则。</p>
-            </Field>}
-            <NumberRangeField
-              label="期望薪资范围（K）"
-              minValue={config.profile?.salary_min ?? 0}
-              maxValue={config.profile?.salary_max ?? 0}
-              onMinChange={value => updateConfig('profile.salary_min', value)}
-              onMaxChange={value => updateConfig('profile.salary_max', value)}
-              min={0}
-              max={200}
-            />
-            <Field label={`薪资上限放宽倍数：${config.profile?.salary_ceil_ratio ?? 1.5}`}>
-              <Slider
-                value={config.profile?.salary_ceil_ratio ?? 1.5}
-                onChange={value => updateConfig('profile.salary_ceil_ratio', value)}
-                min={1}
-                max={5}
-                step={0.1}
-              />
-              <p className="mt-1 text-xs text-muted">按岗位薪资区间下限判断；下限超过最高薪资 × 放宽倍数时会在 AI 评分前跳过。</p>
-            </Field>
-            <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface px-3 py-2">
-              <div>
-                <label className="text-xs text-foreground">过滤面议/无法解析薪资</label>
-                <p className="mt-1 text-xs text-muted">{config.profile?.allow_internship ? '已接受实习，自动关闭此过滤，避免日薪岗位被误排除。' : '关闭后这类岗位会保留给 AI 综合判断。'}</p>
-              </div>
-              <Switch aria-label="过滤面议/无法解析薪资" checked={config.profile?.allow_internship ? false : (config.profile?.filter_unparsed_salary ?? true)} disabled={config.profile?.allow_internship === true} onChange={v => updateConfig('profile.filter_unparsed_salary', v)} />
-            </div>
-            <Field label="排除关键词">
-              <TagsInput value={config.profile?.deal_breakers || []} onChange={v => updateConfig('profile.deal_breakers', v)} placeholder="如：外包、996" />
-            </Field>
-            <Field label="JD 排除关键词">
-              <TagsInput value={config.profile?.jd_deal_breakers || []} onChange={v => updateConfig('profile.jd_deal_breakers', v)} placeholder="如：需频繁出差、纯销售" />
-              <p className="mt-1 text-xs text-muted">完整 JD 含这些词时会在 AI 评分前跳过。</p>
-            </Field>
-            <Field label="屏蔽公司">
-              <TagsInput value={config.profile?.blocked_companies || []} onChange={v => updateConfig('profile.blocked_companies', v)} placeholder="输入公司名称或关键词" />
-              <p className="mt-1 text-xs text-muted">公司名包含这些词时不采集，也不会进入 AI 评分。</p>
-            </Field>
-            <div className="flex items-center justify-between">
-              <label className="text-xs text-foreground">接受实习/管培岗位</label>
-              <Switch aria-label="接受实习/管培岗位" checked={config.profile?.allow_internship ?? false} onChange={v => {
-                updateConfig('profile.allow_internship', v)
-                if (v) updateConfig('profile.filter_unparsed_salary', false)
-              }} />
-            </div>
-          </div>
-        </SectionCard>
+                <p className="mt-1 text-xs text-muted">仅补充语气和内容偏好，不能覆盖真实简历与安全规则。</p>
+              </Field>}
+            </section>
 
-        {/* Search Section */}
-        <SectionCard title="搜索设置" sectionKey="search" expanded={expandedSections} toggle={toggleSection}>
-          <div className="space-y-4">
-            <p className="rounded-xl border border-card-border bg-surface px-3 py-2 text-xs leading-5 text-muted">
-              智联、前程无忧和猎聘只自动采集、评分和生成招呼语；岗位池会提供原平台链接，你完成投递后可手动标记“已发送”。BossHunter 不会替你在这些平台发送、回复或监听。
-            </p>
-            {(['boss', 'zhilian', '51job', 'liepin'] as PlatformId[]).map(platform => {
-              const search = platformSearch(platform)
-              const label = PLATFORM_LABELS[platform]
-              const platformCityOptions = platform === 'zhilian' ? zhilianCityOptions : platform === 'liepin' ? liepinCityOptions : job51CityOptions
-              const enabled = config.platforms?.[platform]?.enabled ?? platform === 'boss'
-              const cities = Array.isArray(search.cities) && search.cities.length
-                ? search.cities
-                : platform === 'boss' ? (config.profile?.target_cities || []) : []
-              const cityInput = cities.join(', ')
-              const bossFilters = search.filters && typeof search.filters === 'object' ? search.filters : {}
-              return (
-                <div key={platform} data-tour={!guidePlatform && platform === 'boss' ? 'search-city' : undefined} className={`rounded-2xl border p-4 ${enabled ? 'border-primary/30 bg-surface' : 'border-card-border bg-card opacity-70'}`}>
-                  <div data-tour={!guidePlatform && platform === 'boss' ? 'search-keywords' : undefined} className="flex items-center justify-between gap-3">
-                    <label className="flex items-center gap-2 text-sm font-black text-foreground">
-                      <input type="checkbox" checked={enabled} onChange={event => setPlatformEnabled(platform, event.target.checked)} className="h-4 w-4 accent-primary" />
-                      {label}
-                    </label>
-                    <span className="text-xs text-muted">{enabled ? '已启用' : '未启用'}</span>
-                  </div>
-                  {enabled && <div className="mt-4 space-y-3">
-                    <Field label="搜索关键词" dataTour={platform === guidePlatform ? 'search-keywords' : undefined} hint={platform === 'boss' ? '输入岗位后请按回车键确认，多岗位用","隔开，否则配置无法保存。' : undefined}>
-                      <TagsInput value={Array.isArray(search.keywords) ? search.keywords : []} onChange={value => updatePlatformSearch(platform, 'keywords', value)} placeholder="如：人力、产品运营" />
-                    </Field>
-                    <Field label="搜索城市" dataTour={platform === guidePlatform && platform !== 'boss' ? 'search-city' : undefined}>
-                      {platform === 'boss' ? <CityMultiSelect
-                        tourTarget={platform === guidePlatform ? 'search-city' : undefined}
-                        options={cityOptions}
-                        value={cities}
-                        onChange={value => updatePlatformCities(platform, value)}
-                        onRefresh={handleCityRefresh}
-                        refreshing={cityRefreshing}
-                        message={cityMessage}
-                      /> : <>
-                        <Input list={`config-${platform}-city-options`} value={cityInput} onChange={event => updatePlatformCities(platform, event.target.value.split(/[,，]/).map(value => value.trim()).filter(Boolean))} placeholder={platform === '51job' ? '如：上海' : '如：深圳'} />
-                        <datalist id={`config-${platform}-city-options`}>{platformCityOptions.map(city => <option key={city.code} value={city.name} />)}</datalist>
-                        <p className="mt-1 text-xs text-muted">{PLATFORM_SHORT_LABELS[platform]}只使用已验证的城市编码；当前内置 {platformCityOptions.length} 个城市。</p>
-                        {!!cities.length && <div className="mt-2 flex flex-wrap gap-1">{cities.map((city: string) => {
-                          const matched = platformCityOptions.find(option => option.name.replace(/市$/, '') === city.replace(/市$/, ''))
-                          return <span key={city} className={`rounded-full px-2 py-1 text-xs ${matched ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`}>{city} · {matched ? '已自动识别' : '暂未收录'}</span>
-                        })}</div>}
-                      </>}
-                    </Field>
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <Field label="最大页数">
-                        <Input type="number" value={search.max_pages || (platform === 'boss' ? 3 : 1)} onChange={event => updatePlatformSearch(platform, 'max_pages', Number(event.target.value))} min={1} max={10} />
-                        {platform === 'boss' && bossTheoreticalPages > 0 && (
-                          <p className={`mt-1 rounded-lg px-3 py-2 text-xs ${bossTheoreticalExceedsLimit ? 'bg-warning-soft font-bold text-warning' : 'bg-success-soft text-success'}`}>
-                            理论最多 {bossTheoreticalPages} 页（{bossEstimateKeywords.length} 个关键词 × {bossEstimateCities.length} 个城市 × {bossEstimateMaxPages} 页）。
-                            {bossTheoreticalExceedsLimit
-                              ? ` 已超过每日 ${bossDailySearchLimit} 页上限，到达上限后会提示并停止 BOSS 当前轮。`
-                              : ` 未超过每日 ${bossDailySearchLimit} 页上限。`}
-                          </p>
-                        )}
-                      </Field>
-                      <Field label="排序">
-                        <Select value={search.sort || 'default'} onChange={event => updatePlatformSearch(platform, 'sort', event.target.value)}>
-                          <option value="default">默认</option>
-                          {platform !== '51job' && <option value="newest">最新</option>}
-                        </Select>
-                      </Field>
-                    </div>
-                    {platform === 'boss' && <div className="space-y-3 border-t border-card-border pt-3">
-                      <label className="flex items-center justify-between text-sm font-bold">城市低产切换<Switch checked={search.city_yield_policy?.enabled ?? true} onChange={enabled => updatePlatformSearch('boss', 'city_yield_policy', { warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...search.city_yield_policy, enabled })} /></label>
-                      <div className="grid gap-3 sm:grid-cols-3">{([{ key: 'warmup_minutes', label: '首次检查（分钟）', initial: 10, max: 60 }, { key: 'window_minutes', label: '检查间隔（分钟）', initial: 5, max: 30 }, { key: 'min_new_jobs', label: '窗口最低新增', initial: 5, max: 1000 }]).map(field => <Field key={field.key} label={field.label}><Input type="number" min={1} max={field.max} value={search.city_yield_policy?.[field.key] ?? field.initial} onChange={event => updatePlatformSearch('boss', 'city_yield_policy', { enabled: true, warmup_minutes: 10, window_minutes: 5, min_new_jobs: 5, ...search.city_yield_policy, [field.key]: Number(event.target.value) })} /></Field>)}</div>
-                    </div>}
-                    {platform === 'boss' && <div className="space-y-3 rounded-xl border border-card-border bg-card p-3">
-                      <p className="text-xs font-black text-foreground">BOSS 搜索筛选（可选）</p>
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <Field label="职位类型">
-                          <Select value={Array.isArray(bossFilters.job_type) ? bossFilters.job_type[0] || '' : ''} onChange={event => updateBossFilter(search, 'job_type', event.target.value, false)}>
-                            <option value="">不限</option>
-                            {BOSS_FILTER_OPTIONS.job_type.map(option => <option key={option} value={option}>{option}</option>)}
-                          </Select>
-                        </Field>
-                        <Field label="薪资范围">
-                          <Select value={Array.isArray(bossFilters.salary) ? bossFilters.salary[0] || '' : ''} onChange={event => updateBossFilter(search, 'salary', event.target.value, false)}>
-                            <option value="">不限</option>
-                            {BOSS_FILTER_OPTIONS.salary.map(option => <option key={option} value={option}>{option}</option>)}
-                          </Select>
-                        </Field>
-                      </div>
-                      {(['experience', 'degree', 'scale'] as const).map(key => {
-                        const labels = { experience: '工作经验', degree: '学历要求', scale: '公司规模' }
-                        const selected: string[] = Array.isArray(bossFilters[key]) ? bossFilters[key] : []
-                        return <Field key={key} label={labels[key]}>
-                          <div className="flex flex-wrap gap-1.5">
-                            {BOSS_FILTER_OPTIONS[key].map(option => <button
-                              key={option}
-                              type="button"
-                              onClick={() => updateBossFilter(search, key, option)}
-                              className={`rounded-full border px-2.5 py-1 text-xs font-bold ${selected.includes(option) ? 'border-primary bg-secondary text-primary' : 'border-card-border bg-card text-muted hover:border-primary/40'}`}
-                            >{option}</button>)}
-                          </div>
-                        </Field>
-                      })}
-                      <Field label="行业编码">
-                        <TagsInput
-                          value={Array.isArray(bossFilters.industry) ? bossFilters.industry : []}
-                          onChange={value => updatePlatformSearch('boss', 'filters.industry', value)}
-                          placeholder="输入 BOSS 行业数字编码后按回车"
-                        />
-                        <p className="mt-1 text-xs text-muted">只接受数字编码；无效内容会被安全忽略。</p>
-                      </Field>
-                      <Field label="HR 活跃度（本地过滤）">
-                        <Select
-                          aria-label="HR 活跃度过滤"
-                          value={String(config.profile?.hr_active_max_days ?? 0)}
-                          onChange={event => updateConfig('profile.hr_active_max_days', Number(event.target.value))}
-                        >
-                          <option value="0">不限（保留所有活跃度）</option>
-                          <option value="7">7 天内（刚刚 / 今日 / 本周）</option>
-                          <option value="14">14 天内（含 2 周内）</option>
-                          <option value="30">30 天内（含本月）</option>
-                          <option value="60">60 天内（含 2 月内）</option>
-                          <option value="90">90 天内（含 3 月内）</option>
-                          <option value="180">180 天内（含近半年）</option>
-                        </Select>
-                        <p className="mt-1 text-xs text-muted">BOSS 搜索本身没有活跃度参数：系统读取详情页的 HR 活跃时间后本地过滤，超过所选天数的岗位不会入库，也不参与 AI 评分。未显示活跃度的岗位会保留。</p>
-                      </Field>
-                    </div>}
-                  </div>}
-                </div>
-              )
-            })}
-            <div className="grid gap-3 md:grid-cols-2">
-              <Field label="默认执行顺序">
-                <Select value={Array.isArray(config.collection?.default_order) ? config.collection.default_order.join(',') : 'boss'} onChange={event => setCollectionOrder(event.target.value)}>
-                  <option value="boss">BOSS 直聘</option>
-                  <option value="zhilian">智联招聘</option>
-                  <option value="boss,zhilian">BOSS 直聘 → 智联招聘</option>
-                  <option value="zhilian,boss">智联招聘 → BOSS 直聘</option>
-                  <option value="51job">前程无忧</option>
-                  <option value="liepin">猎聘</option>
-                  <option value="boss,zhilian,51job">BOSS → 智联 → 前程无忧</option>
-                  <option value="boss,zhilian,51job,liepin">BOSS → 智联 → 前程无忧 → 猎聘</option>
-                </Select>
-              </Field>
-              <div className="flex items-center justify-between rounded-xl border border-card-border bg-surface px-3 py-2 text-xs font-bold text-muted">
-                采集后自动评分
-                <Switch checked={config.collection?.auto_score_default ?? false} onChange={value => updateConfig('collection.auto_score_default', value)} />
+            <section aria-label="城市低产切换" className="space-y-3 rounded-2xl border border-card-border bg-surface p-4">
+              <SwitchField
+                label="城市低产切换"
+                checked={cityYieldPolicy.enabled}
+                onChange={enabled => updateBossSearch('city_yield_policy', { ...cityYieldPolicy, enabled })}
+              />
+              <div className="grid gap-3 sm:grid-cols-3">
+                {([
+                  { key: 'warmup_minutes', label: '首次检查（分钟）', max: 60 },
+                  { key: 'window_minutes', label: '检查间隔（分钟）', max: 30 },
+                  { key: 'min_new_jobs', label: '窗口最低新增', max: 1000 },
+                ] as const).map(({ key, label, max }) => (
+                  <Field key={key} label={label}>
+                    <Input
+                      aria-label={label}
+                      type="number"
+                      min={1}
+                      max={max}
+                      value={cityYieldPolicy[key]}
+                      onChange={event => updateBossSearch('city_yield_policy', { ...cityYieldPolicy, [key]: Number(event.target.value) })}
+                    />
+                  </Field>
+                ))}
               </div>
-            </div>
+            </section>
           </div>
-        </SectionCard>
+        )}
 
-        {/* Scoring Section */}
-        <SectionCard title="评分设置" sectionKey="scoring" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'scoring' && (
           <div className="space-y-4">
             <Field label={`通过阈值: ${config.scoring?.threshold || 60}`}>
               <Slider value={config.scoring?.threshold || 60} onChange={v => updateConfig('scoring.threshold', v)} min={0} max={100} />
@@ -580,12 +488,11 @@ export default function ConfigPage() {
               <Input type="number" value={config.scoring?.max_candidates || 20} onChange={e => updateConfig('scoring.max_candidates', Number(e.target.value))} min={1} max={100} />
             </Field>
           </div>
-        </SectionCard>
+        )}
 
-        {/* AI Section */}
-        <SectionCard title="AI 设置" sectionKey="ai" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'ai' && (
           <div className="space-y-4">
-            <Field label="提供商" dataTour="ai-fields">
+            <Field label="提供商">
               <Select
                 value={config.ai?.service || (config.ai?.provider === 'openai_compatible' ? 'custom' : 'anthropic')}
                 onChange={e => handleAiServiceChange(e.target.value as AiService)}
@@ -680,25 +587,21 @@ export default function ConfigPage() {
               </Select>
               <p className="mt-1 text-xs text-muted">默认 1；提高并发会增加 API 限流风险。</p>
             </Field>
-            <div className="flex items-center justify-between rounded-lg border border-card-border bg-surface p-3">
-              <div>
-                <label className="text-xs font-bold text-foreground">临界评分二次复核</label>
-                <p className="mt-1 text-xs text-muted">默认关闭；开启后会增加 AI 调用次数。</p>
-              </div>
-              <Switch checked={config.ai?.scoring_second_review ?? false} onChange={v => updateConfig('ai.scoring_second_review', v)} />
+            <div className="rounded-lg border border-card-border bg-surface p-3">
+              <SwitchField
+                label="临界评分二次复核"
+                description="默认关闭。开启后会增加 AI 调用次数。"
+                checked={config.ai?.scoring_second_review ?? false}
+                onChange={value => updateConfig('ai.scoring_second_review', value)}
+              />
             </div>
             {(config.profile?.ai_greeting_enabled ?? true) && <div className="rounded-2xl border border-primary/20 bg-surface-muted p-4">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <label className="text-sm font-black text-foreground">招呼语质量提醒</label>
-                  <p className="mt-1 text-xs leading-5 text-muted">可选检查一次，只提供建议，不拒绝或自动改写文案。默认关闭。</p>
-                </div>
-                <Switch
-                  aria-label="招呼语质量提醒"
-                  checked={config.ai?.greeting_style_suggestions ?? false}
-                  onChange={value => updateConfig('ai.greeting_style_suggestions', value)}
-                />
-              </div>
+              <SwitchField
+                label="招呼语质量提醒"
+                description="可选检查一次，只提供建议，不拒绝或自动改写文案。默认关闭。"
+                checked={config.ai?.greeting_style_suggestions ?? false}
+                onChange={value => updateConfig('ai.greeting_style_suggestions', value)}
+              />
             </div>}
             <div className="rounded-2xl border border-card-border bg-surface p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -719,10 +622,9 @@ export default function ConfigPage() {
               )}
             </div>
           </div>
-        </SectionCard>
+        )}
 
-        {/* Anti-monitoring Section */}
-        <SectionCard title="反监测设置" sectionKey="collection" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'collection' && (
           <div className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="BOSS 单日搜索页上限">
@@ -783,9 +685,8 @@ export default function ConfigPage() {
               />
             </div>
             <div className="grid items-end gap-4 md:grid-cols-2">
-              <div className="flex h-9 items-center justify-between rounded-md border border-card-border bg-surface px-3">
-                <label className="text-xs text-foreground">发送前模拟浏览</label>
-                <Switch checked={config.throttle?.browse_before_greet ?? true} onChange={v => updateConfig('throttle.browse_before_greet', v)} />
+              <div className="flex h-9 items-center rounded-md border border-card-border bg-surface px-3">
+                <SwitchField label="发送前模拟浏览" checked={config.throttle?.browse_before_greet ?? true} onChange={value => updateConfig('throttle.browse_before_greet', value)} />
               </div>
               <NumberRangeField
                 label="模拟浏览时长范围（秒）"
@@ -808,10 +709,9 @@ export default function ConfigPage() {
               </Field>
             </div>
           </div>
-        </SectionCard>
+        )}
 
-        {/* Monitor Section */}
-        <SectionCard title="监控设置" sectionKey="monitor" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'monitor' && (
           <div className="space-y-4">
             <Field label="检查间隔 (分钟)">
               <Input type="number" value={config.monitor?.interval || 30} onChange={e => updateConfig('monitor.interval', Number(e.target.value))} min={1} max={120} />
@@ -833,68 +733,60 @@ export default function ConfigPage() {
             <Field label="每轮最多发简历数">
               <Input type="number" value={config.monitor?.max_resume_sends_per_cycle || 5} onChange={e => updateConfig('monitor.max_resume_sends_per_cycle', Number(e.target.value))} min={1} />
             </Field>
-            <div className="flex items-center justify-between rounded-2xl border border-card-border bg-surface p-4">
-              <div>
-                <label className="text-sm font-black text-foreground">检测到 HR 问题时自动回复</label>
-                <p className="mt-1 text-xs text-muted">默认关闭。关闭时只生成回复建议，需要你在“监测执行”中确认后发送。</p>
-              </div>
-              <Switch checked={config.monitor?.auto_reply_hr_questions ?? false} onChange={v => updateConfig('monitor.auto_reply_hr_questions', v)} />
+            <div className="rounded-2xl border border-card-border bg-surface p-4">
+              <SwitchField
+                label="检测到 HR 问题时自动回复"
+                description="默认关闭。关闭时只生成回复建议，需要你在“监测执行”中确认后发送。"
+                checked={config.monitor?.auto_reply_hr_questions ?? false}
+                onChange={value => updateConfig('monitor.auto_reply_hr_questions', value)}
+              />
             </div>
           </div>
-        </SectionCard>
+        )}
 
-        {/* Follow-up Section */}
-        <SectionCard title="跟进设置" sectionKey="follow_up" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'follow_up' && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <label className="text-xs text-foreground">启用自动跟进</label>
-              <Switch checked={config.follow_up?.enabled ?? false} onChange={v => updateConfig('follow_up.enabled', v)} />
-            </div>
+            <SwitchField label="启用自动跟进" checked={config.follow_up?.enabled ?? false} onChange={value => updateConfig('follow_up.enabled', value)} />
             <Field label="跟进间隔 (小时)">
               <Input type="number" value={config.follow_up?.interval_hours || 48} onChange={e => updateConfig('follow_up.interval_hours', Number(e.target.value))} min={12} max={168} />
             </Field>
-            <div className="flex items-center justify-between">
-              <label className="text-xs text-foreground">跳过周末节假日</label>
-              <Switch checked={config.follow_up?.skip_weekends ?? true} onChange={v => updateConfig('follow_up.skip_weekends', v)} />
-            </div>
+            <SwitchField label="跳过周末节假日" checked={config.follow_up?.skip_weekends ?? true} onChange={value => updateConfig('follow_up.skip_weekends', value)} />
           </div>
-        </SectionCard>
+        )}
 
-        {/* Dedup Section */}
-        <SectionCard title="去重设置" sectionKey="dedup" expanded={expandedSections} toggle={toggleSection}>
+        {activeSection === 'dedup' && (
           <div className="space-y-4">
             <Field label="历史记录文件路径">
               <Input value={config.dedup?.history_file || ''} onChange={e => updateConfig('dedup.history_file', e.target.value)} />
             </Field>
           </div>
-        </SectionCard>
-    </div>
-  )
-}
-
-// Helper components
-function SectionCard({ title, sectionKey, expanded, toggle, children }: {
-  title: string; sectionKey: string; expanded: Record<string, boolean>; toggle: (k: string) => void; children: React.ReactNode
-}) {
-  const isExpanded = expanded[sectionKey] ?? false
-  return (
-    <Card>
-      <button
-        data-tour={sectionKey === 'ai' ? 'ai-section' : undefined}
-        className="w-full flex items-center justify-between p-4 transition-colors hover:bg-surface"
-        onClick={() => toggle(sectionKey)}
-      >
-        <span className="text-sm font-black text-foreground">{title}</span>
-        {isExpanded ? <ChevronDown className="w-4 h-4 text-foreground" /> : <ChevronRight className="w-4 h-4 text-foreground" />}
-      </button>
-      {isExpanded && <div className="px-4 pb-4">{children}</div>}
+        )}
+      </div>
     </Card>
   )
 }
 
-function Field({ label, children, hint, dataTour }: { label: string; children: React.ReactNode; hint?: string; dataTour?: string }) {
+// Helper components
+function SwitchField({ label, description, checked, onChange }: {
+  label: string
+  description?: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
   return (
-    <div data-tour={dataTour}>
+    <div>
+      <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-foreground">
+        {label}
+        <Switch aria-label={label} checked={checked} onChange={onChange} />
+      </label>
+      {description && <p className="mt-1 text-xs leading-5 text-muted">{description}</p>}
+    </div>
+  )
+}
+
+function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+  return (
+    <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
         <label className="block text-xs text-foreground">{label}</label>
         {hint && <span className="text-[11px] leading-4 text-muted">{hint}</span>}

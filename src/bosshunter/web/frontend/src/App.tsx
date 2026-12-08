@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useMatch } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Header } from './components/layout/Header'
 import DashboardPage from './pages/DashboardPage'
 import ConfigPage from './pages/ConfigPage'
-import { OnboardingTour } from './components/onboarding/OnboardingTour'
 
 function JobsPage() {
   return <DashboardPage view="jobs" />
@@ -12,6 +11,21 @@ function JobsPage() {
 
 function MonitorPage() {
   return <DashboardPage view="monitor" />
+}
+
+function PageContent() {
+  const isConfigPage = useMatch('/config')
+  return (
+    <main className={`min-w-0 flex-1 overflow-y-auto p-3 ${isConfigPage ? '' : 'md:p-6'}`}>
+      <Routes>
+        <Route path="/" element={<DashboardPage />} />
+        <Route path="/jobs" element={<JobsPage />} />
+        <Route path="/monitor" element={<MonitorPage />} />
+        <Route path="/config" element={<ConfigPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </main>
+  )
 }
 
 export default function App() {
@@ -47,17 +61,8 @@ export default function App() {
         <Sidebar collapsed={collapsed} mobileOpen={mobileOpen} onToggle={toggleNavigation} onNavigate={() => setMobileOpen(false)} />
         <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
           <Header mobileOpen={mobileOpen} onToggle={toggleNavigation} />
-          <main className="min-w-0 flex-1 overflow-y-auto p-3 md:p-6">
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/jobs" element={<JobsPage />} />
-              <Route path="/monitor" element={<MonitorPage />} />
-              <Route path="/config" element={<ConfigPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
+          <PageContent />
         </div>
-        <OnboardingTour />
       </div>
     </BrowserRouter>
   )

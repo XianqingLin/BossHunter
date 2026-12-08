@@ -242,7 +242,6 @@ class CollectionFlowSafetyTests(TestCase):
             "deal_breakers": [],
             "jd_deal_breakers": [],
             "blocked_companies": [],
-            "allow_internship": False,
             "salary_min": 0.0,
             "salary_max": 0.0,
         }
@@ -566,7 +565,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertTrue(collector._would_be_collected(
             c, "AI", deal_breakers=[], jd_deal_breakers=[],
-            blocked_companies=[], allow_internship=False,
+            blocked_companies=[],
             salary_min=0, salary_max=0,
         ))
 
@@ -575,7 +574,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertFalse(collector._would_be_collected(
             c, "AI", deal_breakers=["外包"], jd_deal_breakers=[],
-            blocked_companies=[], allow_internship=False,
+            blocked_companies=[],
             salary_min=0, salary_max=0,
         ))
 
@@ -584,7 +583,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertFalse(collector._would_be_collected(
             c, "AI", deal_breakers=[], jd_deal_breakers=[],
-            blocked_companies=["黑名单公司"], allow_internship=False,
+            blocked_companies=["黑名单公司"],
             salary_min=0, salary_max=0,
         ))
 
@@ -593,7 +592,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertFalse(collector._would_be_collected(
             c, "AI", deal_breakers=[], jd_deal_breakers=["外包"],
-            blocked_companies=[], allow_internship=False,
+            blocked_companies=[],
             salary_min=0, salary_max=0,
         ))
 
@@ -602,7 +601,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertFalse(collector._would_be_collected(
             c, "AI", deal_breakers=[], jd_deal_breakers=[],
-            blocked_companies=[], allow_internship=False,
+            blocked_companies=[],
             salary_min=0, salary_max=0,
         ))
 
@@ -611,7 +610,7 @@ class WouldBeCollectedTests(TestCase):
         collector = Job51Collector()
         self.assertFalse(collector._would_be_collected(
             c, "AI", deal_breakers=[], jd_deal_breakers=[],
-            blocked_companies=[], allow_internship=False,
+            blocked_companies=[],
             salary_min=10, salary_max=0,
         ))
 
@@ -632,28 +631,28 @@ class PassesCollectorFiltersTests(TestCase):
         c = self._make_candidate()
         collector = Job51Collector()
         self.assertTrue(collector._passes_collector_filters(
-            c, "AI", allow_internship=False, salary_min=0, salary_max=0,
+            c, "AI", salary_min=0, salary_max=0,
         ))
 
     def test_rejects_internship(self):
         c = self._make_candidate(title="实习工程师")
         collector = Job51Collector()
         self.assertFalse(collector._passes_collector_filters(
-            c, "AI", allow_internship=False, salary_min=0, salary_max=0,
+            c, "AI", salary_min=0, salary_max=0,
         ))
 
     def test_rejects_irrelevant_title(self):
         c = self._make_candidate(title="财务总监")
         collector = Job51Collector()
         self.assertFalse(collector._passes_collector_filters(
-            c, "AI", allow_internship=False, salary_min=0, salary_max=0,
+            c, "AI", salary_min=0, salary_max=0,
         ))
 
     def test_rejects_salary_out_of_range(self):
         c = self._make_candidate(salary="50K")
         collector = Job51Collector()
         self.assertFalse(collector._passes_collector_filters(
-            c, "AI", allow_internship=False, salary_min=0, salary_max=30,
+            c, "AI", salary_min=0, salary_max=30,
         ))
 
 
@@ -939,10 +938,10 @@ class Job51FilterRegressionTests(TestCase):
                         expected = quick_score({"salary": salary}, {"profile": profile})[0] > 0
                         candidate = JobCandidate("51job", "sample", "IT运维工程师", "示例公司", salary=salary)
                         self.assertEqual(collector._passes_collector_filters(
-                            candidate, "IT运维", allow_internship=False, salary_min=12, salary_max=20,
+                            candidate, "IT运维", salary_min=12, salary_max=20,
                         ), expected)
                         self.assertEqual(collector._would_be_collected(
-                            candidate, "IT运维", allow_internship=False, salary_min=12, salary_max=20,
+                            candidate, "IT运维", salary_min=12, salary_max=20,
                             deal_breakers=[], jd_deal_breakers=[], blocked_companies=[],
                         ), expected)
 

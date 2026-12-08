@@ -294,9 +294,8 @@ class LiepinCollector:
             return f"公司命中屏蔽规则：{matched}"
         if matched := matching_deal_breaker(candidate.jd, profile.get("jd_deal_breakers") or []):
             return f"JD 命中排除词：{matched}"
-        allow_internship = bool(profile.get("allow_internship", False))
-        if not allow_internship and _is_internship(candidate.title):
-            return "当前设置不接受实习岗位"
+        if _is_internship(candidate.title):
+            return "实习/管培岗位"
         return ""
 
     def _salary_block_reason(self, candidate: JobCandidate) -> str | None:

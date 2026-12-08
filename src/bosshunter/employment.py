@@ -111,11 +111,15 @@ def _mapping(value: Any) -> Mapping[str, Any]:
 def internship_only(config: Mapping[str, Any]) -> bool:
     """Only the explicit BOSS internship-only filter enables this guard.
 
-    Platform filters override legacy search filters, including an empty mapping.
-    Mixed selections must not accidentally turn into an internship-only search.
+    Task filters take precedence over the saved filters. Mixed selections
+    must not accidentally turn into an internship-only search.
     """
     boss = _mapping(_mapping(_mapping(config.get("platforms")).get("boss")).get("search"))
-    filters = boss.get("filters") if "filters" in boss else _mapping(config.get("search")).get("filters")
+    task_platforms = _mapping(_mapping(config.get("_collection_options")).get("platforms"))
+    effective = _mapping(task_platforms.get("boss"))
+    filters = effective.get("filters") if "filters" in effective else boss.get(
+        "filters", _mapping(config.get("search")).get("filters"),
+    )
     value = _mapping(filters).get("job_type", [])
     if isinstance(value, str):
         value = [value]
@@ -124,24 +128,12 @@ def internship_only(config: Mapping[str, Any]) -> bool:
     return {item.strip() for item in value} == {"实习"}
 
 
-def internship_config_error(config: Mapping[str, Any]) -> str:
-    """An internship search never overrides the user's acceptance preference."""
-    if internship_only(config) and _mapping(config.get("profile")).get("allow_internship") is not True:
-        return "仅实习筛选与未开启“接受实习/管培岗位”冲突：请开启该设置或取消仅实习筛选"
-    return ""
-
-
 def internship_rejection(job: Mapping[str, Any], config: Mapping[str, Any]) -> str:
     if str(job.get("source_platform") or "boss") != "boss":
         return ""
-    conflict = internship_config_error(config)
-    if conflict:
-        return conflict
     kind = classify_employment(job)
-    if kind == "internship" and _mapping(config.get("profile")).get("allow_internship") is not True:
-        return "实习/管培岗位"  # preserve the existing prefilter rejection message
     if not internship_only(config):
-        return ""
+        return "实习/管培岗位" if kind == "internship" else ""
     if kind == "internship":
         return ""
     if kind in {"full_time", "part_time"}:

@@ -1,14 +1,15 @@
-import { NavLink } from 'react-router-dom'
-import { BriefcaseBusiness, Github, LayoutDashboard, Radar, Settings, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { Link, NavLink, useLocation } from 'react-router-dom'
+import { BriefcaseBusiness, ChevronDown, Github, LayoutDashboard, Radar, Settings, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { CONFIG_SECTIONS, configSectionUrl, getConfigSection, type ConfigSection } from '@/lib/configSections'
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: '工作台' },
   { to: '/jobs', icon: BriefcaseBusiness, label: '岗位池' },
   { to: '/monitor', icon: Radar, label: '监测执行' },
-  { to: '/config', icon: Settings, label: '配置' },
 ]
 
+const configSections = Object.keys(CONFIG_SECTIONS) as ConfigSection[]
 const GITHUB_URL = 'https://github.com/powerycy/BossHunter'
 
 interface SidebarProps {
@@ -20,7 +21,26 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed = false, mobileOpen = false, onToggle, onNavigate, pendingReplies: pendingRepliesProp }: SidebarProps) {
+  const location = useLocation()
+  const onConfigPage = location.pathname === '/config'
+  const activeSection = onConfigPage ? getConfigSection(location.search) : null
+  const [configOpen, setConfigOpen] = useState(onConfigPage)
+  const iconOnly = collapsed && !mobileOpen
+  const showConfig = configOpen && !iconOnly
   const [pendingReplies, setPendingReplies] = useState(pendingRepliesProp ?? 0)
+
+  useEffect(() => {
+    if (onConfigPage) setConfigOpen(true)
+  }, [onConfigPage])
+
+  const toggleConfig = () => {
+    if (iconOnly) {
+      onToggle?.()
+      setConfigOpen(true)
+      return
+    }
+    setConfigOpen(open => !open)
+  }
 
   useEffect(() => {
     if (pendingRepliesProp !== undefined) {
@@ -65,7 +85,7 @@ export function Sidebar({ collapsed = false, mobileOpen = false, onToggle, onNav
         <button type="button" onClick={onToggle} aria-label="关闭导航" className="absolute right-2 rounded-lg bg-card p-2 text-muted md:hidden"><X size={18} /></button>
       </div>
 
-      <nav className="flex-1 space-y-1 px-2 py-4 overflow-hidden">
+      <nav className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-2 py-4">
         {navItems.map(item => (
           <NavLink
             key={item.to}
@@ -73,7 +93,6 @@ export function Sidebar({ collapsed = false, mobileOpen = false, onToggle, onNav
             onClick={onNavigate}
             aria-label={item.label}
             title={collapsed ? item.label : undefined}
-            data-tour={item.to === '/config' ? 'nav-config' : item.to === '/' ? 'nav-workbench' : undefined}
             className={({ isActive }) =>
               `relative flex items-center justify-between gap-3 rounded-xl px-[15px] py-3 text-sm transition-colors ${
                 isActive
@@ -91,6 +110,52 @@ export function Sidebar({ collapsed = false, mobileOpen = false, onToggle, onNav
             )}
           </NavLink>
         ))}
+        <div>
+          <button
+            type="button"
+            onClick={toggleConfig}
+            aria-label="配置"
+            aria-expanded={showConfig}
+            aria-controls="config-navigation"
+            title={iconOnly ? '配置' : undefined}
+            className={`flex w-full items-center justify-between gap-3 rounded-xl px-[15px] py-3 text-sm transition-colors ${
+              onConfigPage ? 'bg-secondary font-black text-primary' : 'text-muted hover:bg-surface hover:text-foreground'
+            }`}
+          >
+            <span className="flex shrink-0 items-center gap-3">
+              <Settings className="h-4 w-4 shrink-0" />
+              <span className="sidebar-label whitespace-nowrap">配置</span>
+            </span>
+            {!iconOnly && <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 motion-safe:transition-transform motion-safe:duration-200 ${showConfig ? 'rotate-180' : ''}`} />}
+          </button>
+          <div
+            id="config-navigation"
+            aria-hidden={!showConfig}
+            className={`grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-in-out ${
+              showConfig ? 'grid-rows-[1fr] opacity-100' : 'pointer-events-none grid-rows-[0fr] opacity-0'
+            }`}
+          >
+            <div className="min-h-0 overflow-hidden">
+              <ul className="ml-6 mt-1 space-y-1 border-l border-card-border pl-2">
+                {configSections.map(section => (
+                  <li key={section}>
+                    <Link
+                      to={configSectionUrl(section)}
+                      onClick={onNavigate}
+                      tabIndex={showConfig ? undefined : -1}
+                      aria-current={activeSection === section ? 'page' : undefined}
+                      className={`block whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
+                        activeSection === section ? 'bg-secondary font-bold text-primary' : 'text-muted hover:bg-surface hover:text-foreground'
+                      }`}
+                    >
+                      {CONFIG_SECTIONS[section]}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
       </nav>
 
       <div className="sidebar-footer overflow-hidden border-t border-card-border px-2 py-4">
